@@ -80,7 +80,7 @@ class MetaClient:
             try:
                 data = self._get(f"{self.base}/{object_id}/insights", {"metric": meta_name})
             except MetaAPIError as e:
-                if e.code == 100:  # invalid / retired metric for this object
+                if e.code in (100, 10, 200):  # retired metric, or a permission you haven't turned on: skip it
                     self.skipped_metrics.add(meta_name)
                     continue
                 raise

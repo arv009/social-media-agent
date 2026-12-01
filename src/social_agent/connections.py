@@ -28,9 +28,16 @@ GOOGLE_FILE = SECRETS / "google_token.json"
 CANVA_FILE = canva_api.TOKEN_PATH
 
 GRAPH_VERSION = os.getenv("META_GRAPH_VERSION", "v23.0")
-META_SCOPES = ["pages_show_list", "pages_read_engagement", "pages_read_user_content", "read_insights",
-               "pages_manage_posts", "pages_manage_engagement", "business_management", "instagram_basic",
-               "instagram_manage_insights", "instagram_manage_comments", "instagram_content_publish"]
+# Buffer handles posting and analytics, so by default the Meta connection only reads your Page and Instagram
+# account (followers). These four work without extra setup in a new Meta app. To add more later (comment replies,
+# insights, direct posting), turn them on in your Meta app's Use cases, then list them in META_EXTRA_SCOPES,
+# e.g. "pages_read_user_content,pages_manage_engagement,instagram_manage_comments".
+META_BASE_SCOPES = ["pages_show_list", "pages_read_engagement", "business_management", "instagram_basic"]
+
+
+def meta_scopes() -> list[str]:
+    extra = [x.strip() for x in os.getenv("META_EXTRA_SCOPES", "").split(",") if x.strip()]
+    return META_BASE_SCOPES + [x for x in extra if x not in META_BASE_SCOPES]
 LINKEDIN_SCOPES = ["openid", "profile", "email", "w_member_social"]
 GOOGLE_SCOPES = ["openid", "email", "https://www.googleapis.com/auth/drive.readonly",
                  "https://www.googleapis.com/auth/drive.file"]
@@ -38,7 +45,7 @@ GOOGLE_SCOPES = ["openid", "email", "https://www.googleapis.com/auth/drive.reado
 PROVIDERS = {
     "meta": {"name": "Facebook & Instagram", "group": "Social accounts",
              "needs": ["META_APP_ID", "META_APP_SECRET"], "file": META_FILE,
-             "what": "Live page and Instagram stats, comments, publishing approved posts.",
+             "what": "Follower counts for your Facebook Page and Instagram (extras like comment replies are optional).",
              "setup": "developers.facebook.com > Create app (Business) > add Facebook Login for Business; "
                       "add the app URL as a Valid OAuth Redirect URI."},
     "linkedin": {"name": "LinkedIn", "group": "Social accounts",
@@ -128,7 +135,7 @@ def auth_url(provider: str, redirect_uri: str) -> str:
     if provider == "meta":
         url = f"https://www.facebook.com/{GRAPH_VERSION}/dialog/oauth?" + urllib.parse.urlencode({
             "client_id": os.environ["META_APP_ID"], "redirect_uri": redirect_uri, "state": state,
-            "scope": ",".join(META_SCOPES), "response_type": "code"})
+            "scope": ",".join(meta_scopes()), "response_type": "code"})
     elif provider == "linkedin":
         url = "https://www.linkedin.com/oauth/v2/authorization?" + urllib.parse.urlencode({
             "response_type": "code", "client_id": os.environ["LINKEDIN_CLIENT_ID"], "redirect_uri": redirect_uri,
