@@ -120,6 +120,7 @@ def upsert_row(tab: str, header: list[str], key: str, row: dict) -> None:
         else:
             raise
     if not existing or existing[0] != header:
+        _check_ours(tab, existing[0] if existing else [], header)
         _ensure_tab(tab, header)
         existing = [header] + existing[1:] if existing else [header]
     values = [["" if row.get(c) is None else row.get(c) for c in header]]
@@ -153,8 +154,22 @@ def _parse(v):
             return v
 
 
+def _check_ours(tab: str, current_header: list, header: list[str]) -> None:
+    """Never overwrite a tab that holds someone else's data. Our tabs start with the same first column and only
+    ever gain columns; anything else means the sheet already has a tab with this name for another purpose."""
+    current = [str(c) for c in current_header if str(c).strip()]
+    if current and (current[0] != header[0] or not set(current) <= set(header)):
+        raise SheetsError(f"The sheet already has a '{tab}' tab with other data, so the app won't overwrite it. "
+                          "Use a new, empty Google Sheet just for the app (update DATA_SHEET_URL).")
+
+
 def replace_rows(tab: str, header: list[str], rows: list[dict]) -> None:
     """Overwrite a whole tab (used when rows are deleted)."""
+    try:
+        current = _call(_sheets().values().get(spreadsheetId=sheet_id(), range=f"'{tab}'!A1:ZZ1")).get("values", [[]])
+    except SheetsError:
+        current = [[]]
+    _check_ours(tab, current[0] if current else [], header)
     _ensure_tab(tab, header)
     _call(_sheets().values().clear(spreadsheetId=sheet_id(), range=f"'{tab}'!A2:ZZ"))
     if rows:

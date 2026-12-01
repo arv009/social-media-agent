@@ -11,6 +11,8 @@ import os
 import streamlit as st
 import ui  # noqa: F401 - sets up import paths and .env
 
+ui.refresh_secrets()  # pick up Secrets edited while the app is running
+
 from social_agent import connections as cx
 
 st.set_page_config(page_title="Social Media Agent · Arvin Marketing Pro", page_icon=":material/campaign:", layout="wide")

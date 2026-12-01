@@ -18,7 +18,8 @@ load_dotenv(ROOT / ".env")
 def _export_secrets() -> None:
     """Make Streamlit Secrets available as environment variables, including keys written under a
     [section] heading (Streamlit only exports top-level keys). A [gcp_service_account] section becomes
-    GOOGLE_SERVICE_ACCOUNT_JSON. Existing environment variables win."""
+    GOOGLE_SERVICE_ACCOUNT_JSON. Runs on every page load (refresh_secrets), so edits to Secrets apply
+    without rebooting the app."""
     try:
         secrets = st.secrets.to_dict()
     except Exception:  # noqa: BLE001 - no secrets file (e.g. running locally with .env)
@@ -26,13 +27,18 @@ def _export_secrets() -> None:
     for key, value in secrets.items():
         if isinstance(value, dict):
             if key.lower() in ("gcp_service_account", "google_service_account"):
-                os.environ.setdefault("GOOGLE_SERVICE_ACCOUNT_JSON", json.dumps(value))
+                os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"] = json.dumps(value)
                 continue
             for k2, v2 in value.items():
                 if not isinstance(v2, dict):
-                    os.environ.setdefault(k2.upper(), str(v2))
+                    os.environ[k2.upper()] = str(v2)
         else:
-            os.environ.setdefault(key, str(value))
+            os.environ[key] = str(value)
+
+
+def refresh_secrets() -> None:
+    """Call at the top of every run so Secrets saved while the app is running take effect."""
+    _export_secrets()
 
 
 _export_secrets()

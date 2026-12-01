@@ -17,9 +17,34 @@ class ImageHostError(Exception):
     pass
 
 
-def _config() -> tuple[str, str, str] | None:
-    url = os.getenv("CLOUDINARY_URL")
+def _clean_url() -> str:
+    """CLOUDINARY_URL as pasted, minus common copy-paste extras (the 'CLOUDINARY_URL=' prefix, quotes, spaces)."""
+    url = (os.getenv("CLOUDINARY_URL") or "").strip().strip("'\"").strip()
+    if url.upper().startswith("CLOUDINARY_URL="):
+        url = url.split("=", 1)[1].strip().strip("'\"")
+    return url
+
+
+def problem() -> str | None:
+    """Why Cloudinary isn't usable yet, in plain words (None when it's fine)."""
+    url = _clean_url()
+    if not url and not os.getenv("CLOUDINARY_CLOUD_NAME"):
+        return "CLOUDINARY_URL isn't in Secrets yet (or the app hasn't reloaded them: Reboot the app)."
     if url:
+        if not url.startswith("cloudinary://"):
+            return "CLOUDINARY_URL should start with cloudinary:// . Copy the API environment variable again."
+        if "*" in url or "<" in url or "API_SECRET" in url or "API_KEY" in url:
+            return ("CLOUDINARY_URL still has a placeholder or hidden secret (*** or <your_api_secret>). In Cloudinary, "
+                    "click the eye icon to reveal the API secret, then copy it again.")
+        u = urlparse(url)
+        if not (u.username and u.password and u.hostname):
+            return "CLOUDINARY_URL should look like cloudinary://API_KEY:API_SECRET@CLOUD_NAME."
+    return None if _config() else "Cloudinary settings are incomplete."
+
+
+def _config() -> tuple[str, str, str] | None:
+    url = _clean_url()
+    if url and not ("*" in url or "<" in url or "API_SECRET" in url or "API_KEY" in url):
         u = urlparse(url)
         if u.scheme == "cloudinary" and u.username and u.password and u.hostname:
             return u.hostname, u.username, u.password

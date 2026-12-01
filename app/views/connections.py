@@ -119,6 +119,9 @@ def cloudinary_card():
         st.markdown(f"#### Cloudinary {':green-badge[Ready]' if ok else ':orange-badge[Needs setup]'}")
         st.caption("Hosts approved graphics at a permanent public link, which Buffer needs to attach images. Free plan.")
         if not ok:
+            issue = image_host.problem()
+            if issue:
+                st.warning(issue)
             st.markdown("Sign up at **cloudinary.com** (free), copy the **API environment variable** from the "
                         "dashboard (it starts with `cloudinary://`), and add it to `.env` or Secrets:")
             st.code('CLOUDINARY_URL = "cloudinary://API_KEY:API_SECRET@CLOUD_NAME"', language="toml")
