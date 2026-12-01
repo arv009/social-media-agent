@@ -173,4 +173,6 @@ def save_preferred_channel(platform: str, channel_id: str) -> None:
     data = preferred_channels()
     data[platform] = channel_id
     CHANNELS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    CHANNELS_FILE.write_text(json.dumps(data, indent=2))
+    from . import state_store
+
+    state_store.write(CHANNELS_FILE, json.dumps(data, indent=2))

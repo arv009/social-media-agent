@@ -17,7 +17,7 @@ from pathlib import Path
 
 import requests
 
-from . import canva_api
+from . import canva_api, state_store
 
 ROOT = Path(__file__).resolve().parents[2]
 SECRETS = ROOT / "secrets"
@@ -66,8 +66,12 @@ class ConnectError(Exception):
 # ---------- helpers ----------
 
 def _save(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2))
+    text = json.dumps(data, indent=2)
+    if path == PENDING:  # one-time sign-in states: local only
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    else:
+        state_store.write(path, text)  # also kept (encrypted) in the Google Sheet
 
 
 def _load(path: Path) -> dict | None:
@@ -94,7 +98,7 @@ def status(provider: str) -> dict:
 
 
 def disconnect(provider: str) -> None:
-    PROVIDERS[provider]["file"].unlink(missing_ok=True)
+    state_store.delete(PROVIDERS[provider]["file"])
 
 
 def version() -> str:

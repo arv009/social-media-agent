@@ -36,7 +36,9 @@ def drive():
         creds = Credentials.from_authorized_user_file(str(TOKEN_PATH), SCOPES)
         if creds.expired and creds.refresh_token:
             creds.refresh(Request())
-            TOKEN_PATH.write_text(creds.to_json())
+            from social_agent import state_store
+
+            state_store.write(TOKEN_PATH, creds.to_json())
         _service = build("drive", "v3", credentials=creds, cache_discovery=False)
     return _service
 

@@ -72,9 +72,15 @@ def notes_panel(d: dict):
 
 
 def make_graphic(d: dict, spec: dict | None = None) -> str:
-    """Create the post's graphic from its plan (layout, headline...). Returns the image path."""
+    """Create the post's graphic from its plan (layout, headline...). Uploads it to Cloudinary right away when
+    it's set up, so the image survives Streamlit restarts. Returns the image URL (or local path)."""
     spec = spec or rq.graphic_spec(d) or {"layout": "question", "headline": d["text"].split("\n")[0][:80]}
     path = graphics.make_post_graphic(platform=d["platform"], **{k: v for k, v in spec.items() if v})
+    if CLOUDINARY_READY:
+        try:
+            return image_host.upload(path)
+        except image_host.ImageHostError as e:
+            st.warning(f"Kept the graphic on this app's disk only (Cloudinary upload failed: {e}).")
     return str(path.relative_to(ROOT))
 
 

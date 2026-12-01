@@ -15,6 +15,16 @@ from social_agent import connections as cx
 
 st.set_page_config(page_title="Social Media Agent · Arvin Marketing Pro", page_icon=":material/campaign:", layout="wide")
 
+
+@st.cache_resource(show_spinner=False)
+def _restore_saved_state() -> list[str]:
+    """Once per app start: bring back Connect-button logins saved (encrypted) in the Google Sheet."""
+    from social_agent import state_store
+    return state_store.restore_missing()
+
+
+_restore_saved_state()
+
 # 1) Coming back from a Connect button: the service redirects here with ?code=...&state=...
 #    Handled before the password check: it only works with the one-time state the app created.
 params = st.query_params.to_dict()
@@ -52,6 +62,8 @@ with st.sidebar:
     st.markdown("**Arvin Marketing Pro**")
 
 import agent_panel  # noqa: E402
+from learning import auto_learn  # noqa: E402
 
+auto_learn()  # once per app start: pull posts from Buffer and retrain in the background
 agent_panel.render()
 nav.run()

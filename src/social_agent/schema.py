@@ -50,5 +50,8 @@ def to_standard(df: pd.DataFrame, source: str) -> pd.DataFrame:
 def combine(*frames: pd.DataFrame) -> pd.DataFrame:
     """Stack data from several sources, dropping duplicate posts (latest row wins)."""
     df = pd.concat(frames, ignore_index=True)
+    # Dates read from CSV are text while fresh ones are timestamps: make them all timestamps before sorting.
+    df["posted_at"] = pd.to_datetime(df["posted_at"], errors="coerce", utc=True, format="mixed").dt.tz_localize(None)
+    df["post_id"] = df["post_id"].astype(str)
     df = df.drop_duplicates(subset=["platform", "post_id"], keep="last")
     return df.sort_values("posted_at").reset_index(drop=True)

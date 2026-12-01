@@ -151,9 +151,11 @@ def generate_insights(df: pd.DataFrame, min_posts: int = 8) -> dict:
     return insights
 
 
-def insights_to_prompt(insights: dict) -> str:
+def insights_to_prompt(insights: dict, note: str | None = None) -> str:
     """Format insights as a block to paste into the AI writer's system prompt."""
     out = ["What has worked for this account so far (from past post performance):"]
+    if note:
+        out.append(note)
     for platform, lines in insights.items():
         out.append(f"\n{platform.title()}:")
         out.extend(f"- {line}" for line in lines)

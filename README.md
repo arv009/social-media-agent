@@ -75,8 +75,15 @@ over and the query can be adjusted.
 
 ## Google Sheets setup (permanent storage)
 
-Streamlit Cloud's disk resets on every restart, so the LinkedIn history is saved in a Google Sheet through a
-Google **service account** (a robot account only this app uses; it never expires).
+Streamlit Cloud's disk resets on every restart and when a sleeping app wakes up. With a Google Sheet set up, the
+app keeps everything important there through a Google **service account** (a robot account only this app uses):
+
+- **Drafts** tab: the review queue (every change is copied; an empty disk is refilled from it on start)
+- **LinkedIn** tab: your LinkedIn stats history
+- **AppState** tab: Connect-button logins and chosen Buffer channels, **encrypted** with `APP_PASSWORD`
+  (or `STATE_ENCRYPTION_KEY`). Changing that password means reconnecting those accounts.
+
+Graphics are uploaded to Cloudinary as soon as they're created, so they survive restarts too.
 
 1. console.cloud.google.com → pick/create a project → **APIs & Services → Library → Google Sheets API → Enable**.
 2. **IAM & Admin → Service Accounts → Create service account** → name it → **Done**.
@@ -91,6 +98,14 @@ Google **service account** (a robot account only this app uses; it never expires
    ```
    (A `[gcp_service_account]` section with the JSON's fields works too.) Then **Connections → Google Sheets →
    Test connection**. The app creates a **LinkedIn** tab and adds one row per day you save.
+
+## How the model keeps learning
+
+When the app starts (including after waking from sleep) it pulls your published posts and their metrics from
+Buffer and retrains in the background; **Insights → Sync from Buffer & retrain** does the same on demand.
+Until there are 30 real posts the model also uses the bundled sample data, and the insights given to the agent
+say so. After that it learns from your real posts only. Package versions are pinned in `app/requirements.txt`
+(scikit-learn must match the saved model); upgrade them on purpose and test before pushing.
 
 ## Deploy on Streamlit Community Cloud
 

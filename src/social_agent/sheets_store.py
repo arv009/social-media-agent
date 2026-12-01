@@ -147,3 +147,13 @@ def _parse(v):
             return float(s)
         except ValueError:
             return v
+
+
+def replace_rows(tab: str, header: list[str], rows: list[dict]) -> None:
+    """Overwrite a whole tab (used when rows are deleted)."""
+    _ensure_tab(tab, header)
+    _call(_sheets().values().clear(spreadsheetId=sheet_id(), range=f"'{tab}'!A2:ZZ"))
+    if rows:
+        values = [["" if r.get(c) is None else r.get(c) for c in header] for r in rows]
+        _call(_sheets().values().update(spreadsheetId=sheet_id(), range=f"'{tab}'!A2",
+                                        valueInputOption="RAW", body={"values": values}))

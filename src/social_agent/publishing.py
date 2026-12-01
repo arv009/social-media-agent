@@ -71,10 +71,7 @@ def send_reply(draft_id: int, client: MetaClient | None = None) -> str:
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def local_tz():
-    """Your timezone for suggested times. Set APP_TIMEZONE (e.g. Asia/Manila); Streamlit Cloud runs on UTC."""
-    name = os.getenv("APP_TIMEZONE")
-    return ZoneInfo(name) if name else datetime.now().astimezone().tzinfo
+from .timeutil import local_tz  # noqa: E402  (kept here for existing imports)
 
 
 def schedule_with_buffer(draft_id: int, use_queue: bool = False) -> str:

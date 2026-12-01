@@ -128,7 +128,9 @@ def sheets_card():
     ok = sheets_store.configured()
     with st.container(border=True):
         st.markdown(f"#### Google Sheets {':green-badge[Set up]' if ok else ':orange-badge[Needs setup]'}")
-        st.caption("Permanent storage for your LinkedIn stats history (Streamlit Cloud's own disk resets on restart).")
+        st.caption("Permanent storage, so nothing is lost when Streamlit restarts or wakes the app: your drafts "
+                   "(Drafts tab), LinkedIn stats history (LinkedIn tab) and Connect-button logins (AppState tab, "
+                   "encrypted with your APP_PASSWORD). Keep this sheet private.")
         if ok:
             email = sheets_store.service_account_email()
             if email:

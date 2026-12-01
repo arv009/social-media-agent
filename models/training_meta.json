@@ -1,0 +1,18 @@
+{
+  "trained_at": "2026-12-01T13:37:20+00:00",
+  "mode": "sample",
+  "rows_used": 450,
+  "real_posts": 0,
+  "sample_posts": 450,
+  "best_model": "Gradient Boosting",
+  "metrics": {
+    "MAE": 0.0163,
+    "R2": 0.5117,
+    "Spearman": 0.7201
+  },
+  "baseline": {
+    "MAE": 0.0213,
+    "R2": 0.2249,
+    "Spearman": 0.556
+  }
+}

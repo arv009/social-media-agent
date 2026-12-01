@@ -12,6 +12,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from social_agent import model as m
+from social_agent import training
 from social_agent.features import TARGET, build_features, drafts_to_frame
 
 mcp = MCPServer("analytics")
@@ -81,7 +82,9 @@ def top_posts(platform: str, n: int = 5, worst: bool = False) -> str:
 def content_insights() -> str:
     """What has worked for this account per platform (best media type, topic, tone, day, time,
     hashtag count, effect of questions, calls to action and links). Read this before writing posts."""
-    return m.insights_to_prompt(m.generate_insights(_posts()))
+    df, mode = training.training_frame(pd.read_csv(POSTS_CSV))
+    note = training.insights_note(mode, training.data_counts(pd.read_csv(POSTS_CSV)))
+    return m.insights_to_prompt(m.generate_insights(build_features(df)), note=note)
 
 
 @mcp.tool()

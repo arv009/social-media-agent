@@ -39,6 +39,17 @@ def submit_post_draft(platform: str, text: str, media_type: str = "none", image_
         graphic_items_json: For the list layout: JSON list of 3-5 short items.
         graphic_subtext: Body text for the card layout (under 25 words).
     """
+    if suggested_time:
+        from datetime import timedelta
+
+        from social_agent.timeutil import now_local, parse_local
+        try:
+            when = parse_local(suggested_time)
+        except ValueError as e:
+            raise ToolError(f"suggested_time must be ISO format like 2026-12-08T09:00 ({e}).") from e
+        if when < now_local() + timedelta(minutes=30):
+            raise ToolError(f"suggested_time {suggested_time} is in the past or too soon. It is now "
+                            f"{now_local():%Y-%m-%d %H:%M}; pick a future date.")
     spec = None
     if graphic_layout:
         items = None

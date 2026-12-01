@@ -12,7 +12,7 @@ from ui import PLATFORMS, ROOT, flash, pname, show_flash
 
 import anthropic
 
-from social_agent import buffer_api, linkedin_stats, sheets_store
+from social_agent import buffer_api, linkedin_stats, sheets_store, training
 from social_agent import connections as cx
 from social_agent.features import TARGET, build_features
 from social_agent.schema import combine
@@ -300,7 +300,11 @@ if source:
                  help="Adds these posts to data/processed/posts.csv so the model learns from your real results."):
         existing = pd.read_csv(POSTS_CSV) if POSTS_CSV.exists() else data["posts"].iloc[0:0]
         combine(existing, data["posts"]).to_csv(POSTS_CSV, index=False)
-        flash(f"Saved {len(data['posts'])} posts to the dataset. Retrain the model in the notebook to use them.")
+        try:
+            meta = training.retrain()
+            flash(f"Saved {len(data['posts'])} posts and retrained the model ({meta['mode']} data).")
+        except ValueError as e:
+            flash(f"Saved {len(data['posts'])} posts. Not retrained yet: {e}", "info")
         st.rerun()
     for err in data["errors"]:
         st.warning(err)

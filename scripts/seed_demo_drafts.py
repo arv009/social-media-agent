@@ -4,7 +4,6 @@
     python scripts/seed_demo_drafts.py --clear   # remove them again
 """
 import argparse
-import sqlite3
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -58,8 +57,7 @@ DEMO_REPLY = dict(platform="facebook", comment_id="demo_comment_1",
 
 
 def clear_demo() -> int:
-    with sqlite3.connect(rq.DB_PATH) as con:
-        return con.execute("DELETE FROM drafts WHERE agent_notes LIKE ?", (TAG + "%",)).rowcount
+    return rq.delete_where_notes_start(TAG)
 
 
 def seed_demo() -> int:

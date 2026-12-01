@@ -38,7 +38,9 @@ def save_token(data: dict) -> None:
     TOKEN_PATH.parent.mkdir(parents=True, exist_ok=True)
     data = dict(data)
     data["expires_at"] = time.time() + int(data.get("expires_in", 14400)) - 120  # refresh 2 min early
-    TOKEN_PATH.write_text(json.dumps(data, indent=2))
+    from . import state_store  # Canva refresh tokens are single-use: always keep the newest one
+
+    state_store.write(TOKEN_PATH, json.dumps(data, indent=2))
 
 
 class CanvaClient:

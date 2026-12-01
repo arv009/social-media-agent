@@ -19,6 +19,8 @@ import anthropic
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+from .timeutil import now_local, tz_name
+
 ROOT = Path(__file__).resolve().parents[2]
 REGISTRY = ROOT / "connectors" / "connectors.json"
 from dotenv import load_dotenv  # noqa: E402
@@ -37,6 +39,13 @@ FALLBACK_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2", "
 # finishes the request there, then goes back to its usual model for the next request.
 ESCALATION = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]
 MODEL_NAMES = {"claude-haiku-5-5": "Haiku 5.5", "claude-sonnet-5-5": "Sonnet 5.5", "claude-opus-5-5": "Opus 5.5"}
+
+
+def today_context() -> str:
+    now = now_local()
+    return (f"Right now it is {now:%A, %d %B %Y, %I:%M %p} ({tz_name()}). Every suggested_time must be in the "
+            f"future, in this timezone, as ISO local time like {now:%Y-%m-%d}T09:00. Use best_posting_times for "
+            "the day and hour, then pick the next matching date after today.")
 
 
 def model_name(model: str) -> str:
@@ -191,7 +200,9 @@ class MarketingAgent:
         return await self.client.beta.messages.create(
             model=model,
             max_tokens=16000,
-            system=SYSTEM_PROMPT,
+            # Stable instructions first (cacheable), then today's date, which changes.
+            system=[{"type": "text", "text": SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}},
+                    {"type": "text", "text": today_context()}],
             tools=self.hub.tools,
             messages=self.messages,
             output_config={"effort": self.effort},
