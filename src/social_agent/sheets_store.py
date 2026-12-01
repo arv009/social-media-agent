@@ -69,12 +69,16 @@ def _call(request):
         return request.execute()
     except Exception as e:  # noqa: BLE001 - turn Google errors into one readable message
         msg = str(e)
+        # Check "API not enabled" first: Google reports it as a 403 too.
+        if "SERVICE_DISABLED" in msg or "has not been used" in msg or "is disabled" in msg:
+            project = (_service_account_info() or {}).get("project_id", "your project")
+            raise SheetsError("The Google Sheets API isn't enabled. Enable it at console.cloud.google.com/apis/library/"
+                              f"sheets.googleapis.com?project={project}, wait a minute, then test again.") from e
         if "403" in msg or "PERMISSION_DENIED" in msg:
-            raise SheetsError(f"No access to the sheet. Share it with {service_account_email()} as Editor.") from e
+            raise SheetsError(f"No access to the sheet. Open the sheet in DATA_SHEET_URL, click Share and add "
+                              f"{service_account_email()} as Editor.") from e
         if "404" in msg:
-            raise SheetsError("Sheet not found. Check DATA_SHEET_URL.") from e
-        if "SERVICE_DISABLED" in msg or "has not been used" in msg:
-            raise SheetsError("The Google Sheets API isn't enabled for the service account's project.") from e
+            raise SheetsError("Sheet not found. Check that DATA_SHEET_URL is the full link to your sheet.") from e
         raise SheetsError(f"Google Sheets error: {msg[:200]}") from e
 
 
