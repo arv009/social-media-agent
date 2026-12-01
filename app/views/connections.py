@@ -4,7 +4,7 @@ import os
 import streamlit as st
 from ui import base_url, flash, show_flash
 
-from social_agent import buffer_api, image_host, sheets_store
+from social_agent import buffer_api, drive_access, image_host, sheets_store
 from social_agent import connections as cx
 from social_agent.agent import MODEL, model_name
 
@@ -170,9 +170,44 @@ st.caption("Buffer covers posting and analytics. Connect these only for extras: 
 provider_card("meta")
 provider_card("linkedin")
 
+def drive_card():
+    mode = drive_access.mode()
+    email = drive_access.robot_email()
+    with st.container(border=True):
+        badge = {"robot": ":green-badge[Robot account]", "signin": ":green-badge[Signed in]"}.get(
+            mode, ":orange-badge[Needs setup]")
+        st.markdown(f"#### Google Drive {badge}")
+        st.caption("Lets the agent search and read your brand docs and briefs (Docs, Sheets, Slides, text files).")
+        if email:
+            project = drive_access.project_id() or "your project"
+            with st.expander("Setup (2 steps)", expanded=mode is None):
+                st.markdown(
+                    "1. Turn on the Google Drive API for the robot's project: "
+                    f"[console.cloud.google.com/apis/library/drive.googleapis.com?project={project}]"
+                    f"(https://console.cloud.google.com/apis/library/drive.googleapis.com?project={project}) "
+                    "→ **Enable**.\n"
+                    "2. In Google Drive, right-click the folder with your brand docs → **Share** → add this email as "
+                    "**Viewer** (untick *Notify people*):")
+                st.code(email, language=None)
+                st.caption("The robot can read what you share with it, but can't upload (it has no Drive storage).")
+            if st.button("Test Drive access", key="drive_test"):
+                try:
+                    names = drive_access.test()
+                    if names:
+                        st.success("The agent can see: " + ", ".join(names[:10]))
+                    else:
+                        st.info("Connected, but nothing is shared with the robot yet. Share a folder (step 2).")
+                except drive_access.DriveError as e:
+                    st.error(str(e))
+        else:
+            st.info("Set up Google Sheets first (it adds the robot account), then share a Drive folder with it.")
+
+
 st.subheader("Design & files")
 provider_card("canva")
-provider_card("google_drive")
+drive_card()
+with st.expander("Optional: sign in to Google Drive with your own account (allows uploads; expires every 7 days)"):
+    provider_card("google_drive")
 
 st.subheader("AI")
 with st.container(border=True):

@@ -32,13 +32,22 @@
     "setup_hint": "connect Facebook & Instagram on the Connections page"
   },
   "google_drive": {
-    "description": "Find and read brand assets, briefs and docs; upload files.",
+    "description": "Search and read your brand docs and briefs shared with the app's robot account.",
     "script": "connectors/google_drive_server.py",
     "enabled": true,
-    "requires_files": [
-      "secrets/google_token.json"
-    ],
-    "setup_hint": "connect Google Drive on the Connections page"
+    "setup_hint": "add the robot account (GOOGLE_SERVICE_ACCOUNT_JSON) and share a folder with it",
+    "requires_any": [
+      {
+        "requires_env": [
+          "GOOGLE_SERVICE_ACCOUNT_JSON"
+        ]
+      },
+      {
+        "requires_files": [
+          "secrets/google_token.json"
+        ]
+      }
+    ]
   },
   "designer": {
     "description": "Makes on-brand post images locally from brand.json (no account needed).",

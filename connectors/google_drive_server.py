@@ -1,11 +1,8 @@
-"""Google Drive connector: find and read brand assets, briefs and docs; upload files.
+"""Google Drive connector: find and read brand assets, briefs and docs.
 
-One-time setup:
-  1. Google Cloud Console -> create a project -> enable the Google Drive API
-  2. OAuth consent screen (External, add yourself as a test user)
-  3. Credentials -> OAuth client ID -> Desktop app -> download JSON
-     and save it as secrets/google_credentials.json
-  4. Run:  python scripts/google_login.py   (opens your browser once, saves secrets/google_token.json)
+Setup (robot account, recommended): enable the Google Drive API in the robot account's Google Cloud project and
+share your brand-docs folder with the robot's email (GOOGLE_SERVICE_ACCOUNT_JSON). It can read, not upload.
+A personal Google sign-in (Connect button, secrets/google_token.json) also works and can upload.
 """
 import io
 
@@ -13,9 +10,9 @@ from _common import ROOT, to_json
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
+from social_agent import drive_access
+
 mcp = MCPServer("google-drive")
-SCOPES = ["https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/drive.file"]
-TOKEN_PATH = ROOT / "secrets/google_token.json"
 EXPORT_TYPES = {  # Google-native files have to be exported to read them
     "application/vnd.google-apps.document": "text/plain",
     "application/vnd.google-apps.spreadsheet": "text/csv",
@@ -27,19 +24,10 @@ _service = None
 def drive():
     global _service
     if _service is None:
-        from google.auth.transport.requests import Request
-        from google.oauth2.credentials import Credentials
-        from googleapiclient.discovery import build
-
-        if not TOKEN_PATH.exists():
-            raise RuntimeError("Not logged in to Google. Run: python scripts/google_login.py")
-        creds = Credentials.from_authorized_user_file(str(TOKEN_PATH), SCOPES)
-        if creds.expired and creds.refresh_token:
-            creds.refresh(Request())
-            from social_agent import state_store
-
-            state_store.write(TOKEN_PATH, creds.to_json())
-        _service = build("drive", "v3", credentials=creds, cache_discovery=False)
+        try:
+            _service = drive_access.build_service()
+        except drive_access.DriveError as e:
+            raise ToolError(str(e)) from e
     return _service
 
 
@@ -58,19 +46,26 @@ def search_files(query: str, limit: int = 20) -> str:
         q = query.replace("'", "\\'")
         res = drive().files().list(q=f"(name contains '{q}' or fullText contains '{q}') and trashed = false",
                                    pageSize=limit, fields=FIELDS, orderBy="modifiedTime desc").execute()
+    except ToolError:
+        raise
     except Exception as e:  # noqa: BLE001 - report any Google error to the agent
-        raise ToolError(f"{e}")
+        raise ToolError(drive_access.explain(e)) from e
     return to_json(res.get("files", []))
 
 
 @mcp.tool()
 def list_folder(folder_id: str = "root", limit: int = 50) -> str:
-    """List files in a Drive folder ("root" for My Drive)."""
+    """List files in a Drive folder. "root" lists the top level: everything shared with the app."""
+    if folder_id == "root" and drive_access.mode() == "robot":
+        q = "sharedWithMe = true and trashed = false"
+    else:
+        q = f"'{folder_id}' in parents and trashed = false"
     try:
-        res = drive().files().list(q=f"'{folder_id}' in parents and trashed = false", pageSize=limit,
-                                   fields=FIELDS, orderBy="folder,name").execute()
+        res = drive().files().list(q=q, pageSize=limit, fields=FIELDS, orderBy="folder,name").execute()
+    except ToolError:
+        raise
     except Exception as e:  # noqa: BLE001
-        raise ToolError(f"{e}")
+        raise ToolError(drive_access.explain(e)) from e
     return to_json(res.get("files", []))
 
 
@@ -97,8 +92,10 @@ def read_file(file_id: str, max_chars: int = 20000) -> str:
         done = False
         while not done:
             _, done = downloader.next_chunk()
+    except ToolError:
+        raise
     except Exception as e:  # noqa: BLE001
-        raise ToolError(f"{e}")
+        raise ToolError(drive_access.explain(e)) from e
     text = buf.getvalue().decode("utf-8", errors="replace")
     suffix = f"\n\n[cut off at {max_chars} of {len(text)} characters]" if len(text) > max_chars else ""
     return f"# {meta['name']}\n\n{text[:max_chars]}{suffix}"
@@ -113,6 +110,9 @@ def upload_file(local_path: str, folder_id: str | None = None) -> str:
         folder_id: Optional Drive folder id to upload into.
     """
     from googleapiclient.http import MediaFileUpload
+    if not drive_access.can_upload():
+        raise ToolError("Uploading isn't available: the robot account can read shared files but has no Drive "
+                        "storage of its own. Approved graphics are stored on Cloudinary instead.")
     path = (ROOT / local_path).resolve()
     if ROOT.resolve() not in path.parents or not path.is_file():
         raise ToolError("local_path must be an existing file inside the project folder.")
@@ -120,8 +120,10 @@ def upload_file(local_path: str, folder_id: str | None = None) -> str:
     try:
         f = drive().files().create(body=body, media_body=MediaFileUpload(str(path)),
                                    fields="id,name,webViewLink").execute()
+    except ToolError:
+        raise
     except Exception as e:  # noqa: BLE001
-        raise ToolError(f"{e}")
+        raise ToolError(drive_access.explain(e)) from e
     return to_json(f)
 
 
