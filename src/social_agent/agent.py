@@ -197,21 +197,30 @@ class MarketingAgent:
         if model in FALLBACK_MODELS:
             # If the model declines for safety reasons, the API retries on a fallback model.
             extra = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
-        return await self.client.beta.messages.create(
+        params = dict(
             model=model,
             max_tokens=16000,
-            # Stable instructions first (cacheable), then today's date, which changes.
-            system=[{"type": "text", "text": SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}},
-                    {"type": "text", "text": today_context()}],
+            # The system prompt must stay byte-identical for the whole conversation: Claude's thinking blocks are
+            # tied to it. Anything that changes (like today's date) goes into the user's message instead.
+            system=[{"type": "text", "text": SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}],
             tools=self.hub.tools,
-            messages=self.messages,
             output_config={"effort": self.effort},
             **extra,
         )
+        try:
+            return await self.client.beta.messages.create(messages=self.messages, **params)
+        except anthropic.BadRequestError as e:
+            if "thinking block" not in str(e).lower():
+                raise
+            # Old reasoning from an earlier setup can't be replayed: remove the old thinking blocks once and retry.
+            self.messages = _without_thinking(self.messages)
+            return await self.client.beta.messages.create(messages=self.messages, **params)
 
     async def ask(self, user_text: str, max_steps: int = 25) -> str:
         start = len(self.messages)
-        self.messages.append({"role": "user", "content": user_text})
+        # Today's date travels with the user's message (sent once, never edited), not in the system prompt.
+        self.messages.append({"role": "user", "content": [{"type": "text", "text": user_text},
+                                                          {"type": "text", "text": f"[{today_context()}]"}]})
         # Every request starts on the usual model. If it declines, step up the chain
         # (Haiku -> Sonnet -> Opus) and stay there until this request is finished.
         chain = escalation_chain(self.model)
@@ -253,6 +262,20 @@ class MarketingAgent:
                                 **({"is_error": True} if is_error else {})})
             self.messages.append({"role": "user", "content": results})
         return "Stopped: too many steps without finishing."
+
+
+def _without_thinking(messages: list) -> list:
+    """The conversation with every thinking block removed from assistant turns."""
+    cleaned = []
+    for msg in messages:
+        content = msg.get("content")
+        if msg.get("role") == "assistant" and isinstance(content, list):
+            kept = [b for b in content
+                    if (b.get("type") if isinstance(b, dict) else getattr(b, "type", None))
+                    not in ("thinking", "redacted_thinking")]
+            msg = {**msg, "content": kept or [{"type": "text", "text": "(continued)"}]}
+        cleaned.append(msg)
+    return cleaned
 
 
 def _text(response) -> str:
