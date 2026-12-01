@@ -6,7 +6,7 @@ Four layouts (see "layouts" in brand.json):
   question  condensed uppercase headline with an underline
   card      email-style white card with headline, body and a notification pill
 
-Colors, fonts, logo, handle and website come from brand.json. Fonts are bundled in assets/fonts
+Headline words can be highlighted (cover, list, question). Colors, fonts, logo, handle and website come from brand.json. Fonts are bundled in assets/fonts
 so images look the same on Streamlit Cloud. assets/logo.png is the white logo used on the navy
 background (assets/logo_dark.png is the navy version, for light backgrounds).
 """
@@ -63,12 +63,42 @@ def _fit(d, brand, kind, text, max_w, max_h, start, minimum, spacing=1.05, max_l
     return font, _wrap(d, text, font, max_w), minimum
 
 
-def _draw_lines(d, lines, font, size, x, y, fill, spacing=1.05, align="left", width=None):
+def _norm(word: str) -> str:
+    return re.sub(r"[^\w']", "", word).lower()
+
+
+def highlight_mask(text: str, highlight: str | None) -> list[bool]:
+    """Which words of `text` belong to a highlighted phrase. `highlight` can hold several phrases separated by
+    commas or new lines; matching ignores case and punctuation ("check first" matches "CHECK FIRST.")."""
+    words = [_norm(w) for w in text.split()]
+    mask = [False] * len(words)
+    for phrase in re.split(r"[,\n]", highlight or ""):
+        target = [t for t in (_norm(w) for w in phrase.split()) if t]
+        if not target:
+            continue
+        for i in range(len(words) - len(target) + 1):
+            if words[i:i + len(target)] == target:
+                mask[i:i + len(target)] = [True] * len(target)
+    return mask
+
+
+def _draw_lines(d, lines, font, size, x, y, fill, spacing=1.05, align="left", width=None, mask=None, hl_fill=None):
+    """Draw wrapped lines. With `mask` (one flag per word, see highlight_mask) flagged words use `hl_fill`."""
+    k = 0  # index of the first word of the current line
     for line in lines:
         lx = x
         if align == "center":
             lx = x + (width - d.textlength(line, font=font)) / 2
-        d.text((lx, y), line, font=font, fill=fill)
+        words = line.split()
+        flags = (mask or [])[k:k + len(words)]
+        if not any(flags):
+            d.text((lx, y), line, font=font, fill=fill)
+        else:
+            for j, word in enumerate(words):
+                before = " ".join(words[:j]) + (" " if j else "")
+                d.text((lx + d.textlength(before, font=font), y), word, font=font,
+                       fill=hl_fill if flags[j] else fill)
+        k += len(words)
         y += int(size * spacing)
     return y
 
@@ -127,7 +157,7 @@ def _footer(img: Image.Image, brand: dict) -> None:
 
 # ---------- layouts ----------
 
-def _cover(img, brand, headline, page, **_):
+def _cover(img, brand, headline, page, highlight="", **_):
     d = ImageDraw.Draw(img)
     c = brand["colors"]
     w, h = img.size
@@ -142,10 +172,11 @@ def _cover(img, brand, headline, page, **_):
     d.text((w - 230, 100), page, font=pf, fill=c["text_on_primary"])
     font, lines, size = _fit(d, brand, "heavy", headline.upper(), int(w * 0.70), int(h * 0.56), 150, 60, 1.0)
     block_h = len(lines) * size
-    _draw_lines(d, lines, font, size, 100, max(250, (h - block_h) // 2 + 30), c["accent"], 1.0)
+    _draw_lines(d, lines, font, size, 100, max(250, (h - block_h) // 2 + 30), c["accent"], 1.0,
+               mask=highlight_mask(headline, highlight), hl_fill=c["text_on_primary"])  # gold headline: highlight in white
 
 
-def _list(img, brand, headline, label, items, **_):
+def _list(img, brand, headline, label, items, highlight="", **_):
     d = ImageDraw.Draw(img)
     c = brand["colors"]
     w, h = img.size
@@ -163,7 +194,8 @@ def _list(img, brand, headline, label, items, **_):
         d.text((pad + 14, y + 4), label.upper(), font=lf, fill=c["primary"])
         y += 70
     font, lines, size = _fit(d, brand, "heavy", headline, w - 2 * pad, 250, 100, 52, 1.08, max_lines=2)
-    y = _draw_lines(d, lines, font, size, pad, y, c["text_on_primary"], 1.08) + 26
+    y = _draw_lines(d, lines, font, size, pad, y, c["text_on_primary"], 1.08,
+                   mask=highlight_mask(headline, highlight), hl_fill=c["accent"]) + 26
     items = (items or [])[:5]
     if not items:
         return
@@ -183,7 +215,7 @@ def _list(img, brand, headline, label, items, **_):
         _draw_lines(d, tl, tf, ts, pad + tile_w + 24, ty, c["text_on_primary"], 1.15)
 
 
-def _question(img, brand, headline, **_):
+def _question(img, brand, headline, highlight="", **_):
     d = ImageDraw.Draw(img)
     c = brand["colors"]
     w, h = img.size
@@ -192,7 +224,8 @@ def _question(img, brand, headline, **_):
     font, lines, size = _fit(d, brand, "condensed", headline.upper(), w - 2 * pad, int(h * 0.58), 190, 80, 0.98)
     block_h = len(lines) * size * 0.98
     y = (h - block_h) / 2 + 40
-    end = _draw_lines(d, lines, font, size, pad, y, c["text_on_primary"], 0.98, "center", w - 2 * pad)
+    end = _draw_lines(d, lines, font, size, pad, y, c["text_on_primary"], 0.98, "center", w - 2 * pad,
+                     mask=highlight_mask(headline, highlight), hl_fill=c["accent"])
     last_top = end - int(size * 0.98)
     bottom = d.textbbox((0, last_top), lines[-1], font=font)[3]  # real bottom of the last line's letters
     d.line([(w / 2 - 130, bottom + 28), (w / 2 + 130, bottom + 28)], fill=c["text_on_primary"], width=7)
@@ -243,14 +276,16 @@ _RENDER = {"cover": _cover, "list": _list, "question": _question, "card": _card}
 
 def make_post_graphic(headline: str, subtext: str = "", platform: str = "instagram", style: str | None = None,
                       filename: str | None = None, layout: str | None = None, label: str = "",
-                      items: list[str] | None = None, page: str = "01") -> Path:
-    """Render a post image in one of the brand layouts and return its path (in data/exports/)."""
+                      items: list[str] | None = None, page: str = "01", highlight: str = "") -> Path:
+    """Render a post image in one of the brand layouts and return its path (in data/exports/).
+    `highlight`: words of the headline to draw in the highlight color (gold; white on the gold cover headline)."""
     brand = load_brand()
     layout = layout or _OLD_STYLES.get(style or "", None) or ("list" if items else "question")
     if layout not in _RENDER:
         raise ValueError(f"layout must be one of {LAYOUTS}")
     img = Image.new("RGB", SIZES.get(platform, SIZE), brand["colors"]["primary"])
-    _RENDER[layout](img, brand, headline=headline, subtext=subtext, label=label, items=items, page=page)
+    _RENDER[layout](img, brand, headline=headline, subtext=subtext, label=label, items=items, page=page,
+                    highlight=highlight)
     EXPORT_DIR.mkdir(parents=True, exist_ok=True)
     if not filename:
         slug = re.sub(r"[^a-z0-9]+", "-", headline.lower()).strip("-")[:40]

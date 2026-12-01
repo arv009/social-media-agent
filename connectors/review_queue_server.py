@@ -20,7 +20,7 @@ def submit_post_draft(platform: str, text: str, media_type: str = "none", image_
                       predicted_engagement: float | None = None, agent_notes: str | None = None,
                       graphic_layout: str | None = None, graphic_headline: str | None = None,
                       graphic_label: str | None = None, graphic_items_json: str | None = None,
-                      graphic_subtext: str | None = None) -> str:
+                      graphic_subtext: str | None = None, graphic_highlight: str | None = None) -> str:
     """Save a social media post draft to the review queue for a human to approve.
 
     Args:
@@ -38,6 +38,8 @@ def submit_post_draft(platform: str, text: str, media_type: str = "none", image_
         graphic_label: Gold tag above the list headline, or the email subject for the card layout.
         graphic_items_json: For the list layout: JSON list of 3-5 short items.
         graphic_subtext: Body text for the card layout (under 25 words).
+        graphic_highlight: Exact headline words to show in gold (white on the cover layout), e.g. "check first".
+            Optional; use it to emphasize the key words. Cover, list and question layouts.
     """
     if suggested_time:
         from datetime import timedelta
@@ -63,7 +65,8 @@ def submit_post_draft(platform: str, text: str, media_type: str = "none", image_
         if graphic_layout == "list" and not items:
             raise ToolError("The list layout needs 3-5 items in graphic_items_json.")
         spec = {"layout": graphic_layout, "headline": graphic_headline or "", "label": graphic_label or "",
-                "items": items, "subtext": graphic_subtext or ""}
+                "items": items, "subtext": graphic_subtext or "",
+                "highlight": graphic_highlight or ""}
         media_type = "image" if media_type == "none" else media_type
     draft_id = rq.add_draft(platform, text, kind="post", media_type=media_type, image_url=image_url,
                             design_link=design_link, suggested_time=suggested_time,

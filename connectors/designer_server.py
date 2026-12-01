@@ -22,7 +22,8 @@ def brand_guidelines() -> str:
 
 @mcp.tool()
 def make_post_graphic(headline: str, layout: str = "question", subtext: str = "", label: str = "",
-                      items_json: str = "", platform: str = "instagram", page: str = "01") -> str:
+                      items_json: str = "", platform: str = "instagram", page: str = "01",
+                      highlight: str = "") -> str:
     """Create a 1080x1080 on-brand image. Returns the image path to pass as image_url when submitting the draft.
 
     Args:
@@ -34,6 +35,7 @@ def make_post_graphic(headline: str, layout: str = "question", subtext: str = ""
         items_json: For the list layout: JSON list of 3-5 short items, e.g. ["Post 3x a week", "Reply fast"].
         platform: instagram, facebook or linkedin.
         page: Page number shown on the cover layout, e.g. "01".
+        highlight: Exact headline words to show in gold (white on the cover layout); commas separate phrases.
     """
     if layout not in graphics.LAYOUTS:
         raise ToolError(f"layout must be one of {graphics.LAYOUTS}")
@@ -48,7 +50,7 @@ def make_post_graphic(headline: str, layout: str = "question", subtext: str = ""
     if len(headline) > 90:
         raise ToolError("Headline is too long for an image; keep it under 90 characters.")
     path = graphics.make_post_graphic(headline, subtext, platform.lower(), layout=layout, label=label,
-                                      items=items, page=page)
+                                      items=items, page=page, highlight=highlight)
     return to_json({"image_path": str(path.relative_to(ROOT)), "layout": layout,
                     "note": "Local file: fine for review and Canva upload. Instagram publishing needs a public "
                             "URL (export it through the Canva connector)."})

@@ -48,12 +48,13 @@ CREATE TABLE IF NOT EXISTS drafts (
 """
 # Columns added after the first version; added to older databases automatically.
 NEW_COLUMNS = {"graphic_spec": "TEXT",      # JSON: layout, headline, label, items, subtext
-               "channel_id": "TEXT"}        # Buffer channel the post was scheduled to
+               "channel_id": "TEXT",        # Buffer channel the post was scheduled to
+               "canva_design_id": "TEXT"}   # Canva copy of the graphic being edited by hand
 
 
 COLUMNS = ["id", "kind", "platform", "text", "media_type", "image_url", "design_link", "suggested_time",
            "predicted_engagement", "reply_to_comment_id", "comment_text", "agent_notes", "status", "reviewer_note",
-           "external_id", "created_at", "updated_at", "graphic_spec", "channel_id"]
+           "external_id", "created_at", "updated_at", "graphic_spec", "channel_id", "canva_design_id"]
 SHEET_TAB = "Drafts"
 _restore_checked = False
 
@@ -248,12 +249,24 @@ def needs_graphic(draft: dict) -> bool:
 
 
 @_mirrored
-def set_graphic(draft_id: int, image_url: str, spec: dict | None = None, db_path=None) -> None:
-    """Attach a (re)generated graphic and move the draft to graphic review (human-triggered)."""
+def set_graphic(draft_id: int, image_url: str, spec: dict | None = None, keep_canva: bool = False,
+                db_path=None) -> None:
+    """Attach a (re)generated graphic and move the draft to graphic review (human-triggered).
+    A newly drawn graphic replaces any Canva copy (keep_canva=True when the image came back from Canva)."""
+    canva = "" if keep_canva else (", design_link = CASE WHEN canva_design_id IS NULL THEN design_link END, "
+                                   "canva_design_id = NULL")
     with _conn(db_path) as con:
-        con.execute("UPDATE drafts SET image_url = ?, graphic_spec = COALESCE(?, graphic_spec), "
-                    "status = 'design_review', updated_at = ? WHERE id = ?",
+        con.execute(f"UPDATE drafts SET image_url = ?, graphic_spec = COALESCE(?, graphic_spec), "
+                    f"status = 'design_review', updated_at = ?{canva} WHERE id = ?",
                     (image_url, json.dumps(spec) if spec else None, _now(), draft_id))
+
+
+@_mirrored
+def set_canva_design(draft_id: int, design_id: str, edit_url: str, db_path=None) -> None:
+    """Remember the Canva copy of the graphic and its edit link."""
+    with _conn(db_path) as con:
+        con.execute("UPDATE drafts SET canva_design_id = ?, design_link = ?, updated_at = ? WHERE id = ?",
+                    (design_id, edit_url, _now(), draft_id))
 
 
 @_mirrored

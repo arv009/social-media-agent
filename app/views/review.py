@@ -14,7 +14,8 @@ import pandas as pd
 import streamlit as st
 from ui import PLATFORMS, ROOT, flash, pname, show_flash
 
-from social_agent import buffer_api, graphic_designer, graphics, image_host, publishing
+from social_agent import buffer_api, canva_edit, graphic_designer, graphics, image_host, publishing
+from social_agent.canva_api import CanvaError
 from social_agent import connections as cx
 from social_agent import review_queue as rq
 
@@ -79,6 +80,11 @@ def make_graphic(d: dict, spec: dict | None = None) -> str:
     it's set up, so the image survives Streamlit restarts. Returns the image URL (or local path)."""
     spec = spec or rq.graphic_spec(d) or {"layout": "question", "headline": d["text"].split("\n")[0][:80]}
     path = graphics.make_post_graphic(platform=d["platform"], **{k: v for k, v in spec.items() if v})
+    return host_image(path)
+
+
+def host_image(path) -> str:
+    """Upload a local image to Cloudinary when it's set up; returns the image URL (or project-relative path)."""
     if CLOUDINARY_READY:
         try:
             return image_host.upload(path)
@@ -159,14 +165,48 @@ def caption_card(d: dict):
 
 # ---------- step 2: graphic ----------
 
+def canva_panel(d: dict):
+    """Edit the graphic by hand in Canva, then bring the edited version back as the post's image."""
+    with st.expander("Edit in Canva", expanded=bool(d.get("canva_design_id"))):
+        if not canva_edit.connected():
+            st.caption("Connect Canva on the Connections page to change colors, fonts or anything else by hand.")
+            return
+        if not d.get("canva_design_id"):
+            st.caption("Opens this graphic in your Canva account so you can change colors, fonts or anything else.")
+            if st.button("Send to Canva", key=f"canva_send_{d['id']}", disabled=not d.get("image_url")):
+                with st.spinner("Sending the graphic to Canva…"):
+                    try:
+                        design_id, edit_url = canva_edit.send(d["image_url"], f"Post #{d['id']} ({pname(d['platform'])})",
+                                                              d["platform"])
+                        rq.set_canva_design(d["id"], design_id, edit_url)
+                        flash(f"Graphic #{d['id']} is in Canva. Click Open in Canva to edit it.")
+                        st.rerun()
+                    except CanvaError as e:
+                        st.error(f"Couldn't send it to Canva: {e}")
+            return
+        st.markdown("1. **Open in Canva** and make your changes (Canva saves them automatically).  \n"
+                    "2. Come back and click **Use my Canva version**.")
+        c1, c2 = st.columns(2)
+        if d.get("design_link"):
+            c1.link_button("Open in Canva", d["design_link"], use_container_width=True)
+        if c2.button("Use my Canva version", key=f"canva_pull_{d['id']}", type="primary", use_container_width=True):
+            with st.spinner("Bringing the design back from Canva…"):
+                try:
+                    path = canva_edit.pull_back(d["canva_design_id"], d["platform"], d["id"])
+                    rq.set_graphic(d["id"], host_image(path), keep_canva=True)
+                    flash(f"Graphic #{d['id']} now uses your Canva version.")
+                    st.rerun()
+                except CanvaError as e:
+                    st.error(f"Couldn't get the design from Canva: {e}")
+        st.caption("Changing the graphic with a note or Regenerate replaces the Canva version and starts fresh.")
+
+
 def graphic_card(d: dict):
     spec = rq.graphic_spec(d) or {"layout": "question", "headline": ""}
     with st.container(border=True):
         left, right = st.columns([2, 3], gap="large")
         with left:
             show_image(d)
-            if d["design_link"]:
-                st.link_button("Open in Canva", d["design_link"])
         with right:
             draft_header(d)
             with st.expander("Caption (approved)"):
@@ -175,7 +215,7 @@ def graphic_card(d: dict):
                 # 1) Describe the change in your own words; Claude turns it into a new plan.
                 note = st.text_area("Describe what you want", key=f"note_g_{d['id']}",
                                     placeholder="e.g. Make it a list of 4 tips, shorter headline, focus on email "
-                                                "marketing. Or: use the question style with a bolder hook.")
+                                                "marketing. Or: make 'Check first' gold.")
                 if st.button("Apply my note", key=f"apply_{d['id']}", type="primary",
                              disabled=not os.getenv("ANTHROPIC_API_KEY"),
                              help=None if os.getenv("ANTHROPIC_API_KEY") else "Needs ANTHROPIC_API_KEY"):
@@ -202,18 +242,22 @@ def graphic_card(d: dict):
                 layout = st.selectbox("Layout", graphics.LAYOUTS, key=f"layout_{d['id']}_{v}",
                                       index=graphics.LAYOUTS.index(spec.get("layout", "question")))
                 headline = st.text_input("Headline", spec.get("headline", ""), key=f"hl_{d['id']}_{v}")
+                highlight = st.text_input("Highlight words (gold)", spec.get("highlight", ""), key=f"hi_{d['id']}_{v}",
+                                          help="Words from the headline to color gold (white on the cover layout). "
+                                               "Separate several phrases with commas. Cover, list and question.")
                 label = st.text_input("Label / subject", spec.get("label", ""), key=f"lb_{d['id']}_{v}")
                 items = st.text_area("List items (one per line, list layout)", "\n".join(spec.get("items") or []),
                                      key=f"it_{d['id']}_{v}")
                 subtext = st.text_area("Body text (card layout)", spec.get("subtext", ""), key=f"st_{d['id']}_{v}")
                 if st.button("Regenerate graphic", key=f"regen_{d['id']}"):
-                    new = {"layout": layout, "headline": headline, "label": label, "subtext": subtext,
+                    new = {"layout": layout, "headline": headline, "label": label, "subtext": subtext, "highlight": highlight,
                            "items": [i.strip() for i in items.splitlines() if i.strip()] or None}
                     if layout == "list" and not new["items"]:
                         st.error("The list layout needs at least one item.")
                     else:
                         rq.set_graphic(d["id"], make_graphic(d, new), new)
                         st.rerun()
+            canva_panel(d)
             when, use_queue = when_choice(d, str(d["id"]))
             if BUFFER_READY and not CLOUDINARY_READY and (d.get("image_url") or "").startswith("data/"):
                 st.warning("Add CLOUDINARY_URL so the image can be sent to Buffer (see Connections).")

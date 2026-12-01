@@ -21,6 +21,11 @@ class GraphicPlan(BaseModel):
     items: list[str] = Field(description="3 to 5 short items for the list layout (under 8 words each); "
                                          "empty list for other layouts.")
     subtext: str = Field(description="Body text for the card layout, under 25 words; empty string otherwise.")
+    highlight: str = Field(description="Exact words from the headline to show in the brand's highlight color "
+                                       "(gold; white on the cover layout, whose headline is already gold). Several "
+                                       "phrases can be separated by commas. Use this whenever the reviewer asks to "
+                                       "color, highlight or emphasize part of the headline. Empty string if none. "
+                                       "Works on cover, list and question layouts.")
     summary: str = Field(description="One short sentence saying what you changed, for the reviewer.")
 
 
@@ -37,6 +42,9 @@ def revise_plan(caption: str, platform: str, current: dict, note: str) -> dict:
         + f"\n\nPlatform: {platform}\nApproved caption:\n{caption}\n\n"
         f"Current graphic plan:\n{json.dumps(current, ensure_ascii=False)}\n\n"
         f"The reviewer wants this change:\n{note}\n\n"
+        "Colors are fixed by the brand: the only color change possible is the highlight field (gold, or white on "
+        "the cover layout). If the note asks for a color or emphasis on some words, put those exact headline words "
+        "in highlight; if it asks for a color the brand doesn't have, use the highlight and say so in the summary.\n"
         "Return the new plan. Follow the note; keep everything the note doesn't mention. Keep the text short "
         "enough to read on a phone, stay consistent with the caption, and don't invent statistics or prices.")
     response = anthropic.Anthropic().messages.parse(
