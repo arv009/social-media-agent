@@ -31,5 +31,6 @@
   },
   "voice": "Friendly, practical and encouraging. Short sentences. No jargon. Light use of emojis.",
   "logo_dark_path": "assets/logo_dark.png",
-  "tagline": "Shaping Digital Presence"
+  "tagline": "Shaping Digital Presence",
+  "show_footer": false
 }

@@ -203,7 +203,8 @@ def _card(img, brand, headline, subtext, label, **_):
     c = brand["colors"]
     w, h = img.size
     _logo(img, brand, w // 2, 0, 46, 1.0)
-    x0, y0, x1, y1 = 108, 185, w - 108, h - 165
+    footer = brand.get("show_footer", False)
+    x0, y0, x1, y1 = 108, 185, w - 108, (h - 165 if footer else h - 105)  # more room when there's no footer
     d.rounded_rectangle([x0, y0, x1, y1], radius=34, fill=c["card"])
     lf = _font(brand, "regular", 34)
     d.text((x0 + 70, y0 + 70), "To:", font=lf, fill=c["muted"])
@@ -233,7 +234,8 @@ def _card(img, brand, headline, subtext, label, **_):
     d.ellipse([bx - 7, by + 12, bx + 7, by + 24], fill=c["text_on_primary"])
     d.ellipse([bx + 8, by - 30, bx + 22, by - 16], fill="#E53935")
     d.text((px1 - pw + 100, py0 + 20), text, font=pf, fill=c["text_on_primary"])
-    _footer(img, brand)
+    if footer:  # social icons, handle and website, bottom right (off by default: brand.json show_footer)
+        _footer(img, brand)
 
 
 _RENDER = {"cover": _cover, "list": _list, "question": _question, "card": _card}

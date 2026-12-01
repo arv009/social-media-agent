@@ -4,14 +4,17 @@ Flow for posts with a graphic:
   Captions tab (approve caption) -> graphic is created -> Graphics tab (approve graphic)
   -> image uploaded to Cloudinary -> post scheduled in Buffer (suggested time or Buffer queue)
 """
+import json
+import os
 import sys
 from datetime import date, datetime, time, timedelta
 
+import anthropic
 import pandas as pd
 import streamlit as st
 from ui import PLATFORMS, ROOT, flash, pname, show_flash
 
-from social_agent import buffer_api, graphics, image_host, publishing
+from social_agent import buffer_api, graphic_designer, graphics, image_host, publishing
 from social_agent import connections as cx
 from social_agent import review_queue as rq
 
@@ -168,14 +171,41 @@ def graphic_card(d: dict):
             draft_header(d)
             with st.expander("Caption (approved)"):
                 st.markdown(d["text"].replace("\n", "  \n"))
-            with st.expander("Change the graphic"):
-                layout = st.selectbox("Layout", graphics.LAYOUTS, key=f"layout_{d['id']}",
+            with st.expander("Change the graphic", expanded=bool(st.session_state.get(f"open_{d['id']}"))):
+                # 1) Describe the change in your own words; Claude turns it into a new plan.
+                note = st.text_area("Describe what you want", key=f"note_g_{d['id']}",
+                                    placeholder="e.g. Make it a list of 4 tips, shorter headline, focus on email "
+                                                "marketing. Or: use the question style with a bolder hook.")
+                if st.button("Apply my note", key=f"apply_{d['id']}", type="primary",
+                             disabled=not os.getenv("ANTHROPIC_API_KEY"),
+                             help=None if os.getenv("ANTHROPIC_API_KEY") else "Needs ANTHROPIC_API_KEY"):
+                    if not note.strip():
+                        st.error("Write what you'd like to change first.")
+                    else:
+                        with st.spinner("Redesigning the graphic…"):
+                            try:
+                                plan = graphic_designer.revise_plan(d["text"], d["platform"], spec, note.strip())
+                                summary = plan.pop("summary", "")
+                                rq.set_graphic(d["id"], make_graphic(d, plan), plan)
+                                st.session_state[f"open_{d['id']}"] = True
+                                flash(f"Graphic #{d['id']} updated: {summary}")
+                                st.rerun()
+                            except graphic_designer.DesignError as e:
+                                st.error(str(e))
+                            except anthropic.AuthenticationError:
+                                st.error("The Claude API key isn't valid. Check ANTHROPIC_API_KEY in Secrets.")
+                            except anthropic.APIError as e:
+                                st.error(f"Couldn't reach Claude: {getattr(e, 'message', e)}")
+                st.caption("Or adjust the details yourself:")
+                # 2) Manual fields. Keys include the plan, so they refresh after a change.
+                v = abs(hash(json.dumps(spec, sort_keys=True))) % 10**8
+                layout = st.selectbox("Layout", graphics.LAYOUTS, key=f"layout_{d['id']}_{v}",
                                       index=graphics.LAYOUTS.index(spec.get("layout", "question")))
-                headline = st.text_input("Headline", spec.get("headline", ""), key=f"hl_{d['id']}")
-                label = st.text_input("Label / subject", spec.get("label", ""), key=f"lb_{d['id']}")
+                headline = st.text_input("Headline", spec.get("headline", ""), key=f"hl_{d['id']}_{v}")
+                label = st.text_input("Label / subject", spec.get("label", ""), key=f"lb_{d['id']}_{v}")
                 items = st.text_area("List items (one per line, list layout)", "\n".join(spec.get("items") or []),
-                                     key=f"it_{d['id']}")
-                subtext = st.text_area("Body text (card layout)", spec.get("subtext", ""), key=f"st_{d['id']}")
+                                     key=f"it_{d['id']}_{v}")
+                subtext = st.text_area("Body text (card layout)", spec.get("subtext", ""), key=f"st_{d['id']}_{v}")
                 if st.button("Regenerate graphic", key=f"regen_{d['id']}"):
                     new = {"layout": layout, "headline": headline, "label": label, "subtext": subtext,
                            "items": [i.strip() for i in items.splitlines() if i.strip()] or None}
