@@ -149,7 +149,7 @@ def schedule_with_buffer(draft_id: int, use_queue: bool = False) -> str:
                               slide_urls=slides or None)
         raise PublishError(str(e)) from e
     rq.set_publish_result(draft_id, "scheduled", external_id=post["id"], channel_id=channel["id"], image_url=image_url,
-                          slide_urls=slides or None)
+                          slide_urls=slides or None, pdf_url=document["url"] if document else None)
     when = f"for {due:%a %d %b, %I:%M %p}" if due else "in your Buffer queue"
     kind = " as a PDF carousel" if document else (f" as a {len(slides)}-image carousel" if slides else "")
     return f"Draft #{draft_id} scheduled{kind} on {channel.get('displayName') or channel.get('name')} {when}."

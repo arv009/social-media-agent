@@ -483,15 +483,24 @@ elif section == "scheduled":
             c1.markdown(f"**{pname(d['platform'])} #{d['id']}** · {d['status']}"
                         + (f" · {when:%a %d %b, %I:%M %p}" if when else ""))
             c1.caption(d["text"][:160] + ("…" if len(d["text"]) > 160 else ""))
-            if d.get("image_url", "") and d["image_url"].startswith("http"):
-                c2.image(d["image_url"], width=90)
+            with c2:
+                slides = rq.slide_urls(d)
+                if d.get("image_url"):
+                    _image(d["image_url"])
+                if d.get("pdf_url"):
+                    st.caption(f"PDF carousel · {len(slides)} slides")
+                    st.link_button("Open PDF", d["pdf_url"], use_container_width=True)
+                elif slides:
+                    st.caption(f"Carousel · {len(slides)} images")
+                elif not d.get("image_url"):
+                    st.caption("Text only (no graphic)")
     if drafts and BUFFER_READY:
         st.link_button("Open Buffer", "https://publish.buffer.com")
 
 else:
     rows = [d for d in rq.list_drafts(limit=500) if d["platform"] in platform_filter]
     if rows:
-        hist = pd.DataFrame(rows)[["id", "status", "kind", "platform", "text", "predicted_engagement",
+        hist = pd.DataFrame(rows)[["id", "status", "kind", "platform", "media_type", "text", "predicted_engagement",
                                    "suggested_time", "reviewer_note", "external_id", "updated_at"]]
         status_filter = st.multiselect("Status", rq.STATUSES, default=rq.STATUSES)
         st.dataframe(hist[hist["status"].isin(status_filter)], hide_index=True, use_container_width=True,

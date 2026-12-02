@@ -50,13 +50,14 @@ CREATE TABLE IF NOT EXISTS drafts (
 NEW_COLUMNS = {"graphic_spec": "TEXT",      # JSON: layout, headline, label, items, subtext
                "channel_id": "TEXT",        # Buffer channel the post was scheduled to
                "canva_design_id": "TEXT",   # Canva copy of the graphic being edited by hand
-               "slide_urls": "TEXT"}        # JSON list of carousel slide images (image_url is the cover)
+               "slide_urls": "TEXT",        # JSON list of carousel slide images (image_url is the cover)
+               "pdf_url": "TEXT"}           # LinkedIn carousel PDF sent to Buffer
 
 
 COLUMNS = ["id", "kind", "platform", "text", "media_type", "image_url", "design_link", "suggested_time",
            "predicted_engagement", "reply_to_comment_id", "comment_text", "agent_notes", "status", "reviewer_note",
            "external_id", "created_at", "updated_at", "graphic_spec", "channel_id", "canva_design_id",
-           "slide_urls"]
+           "slide_urls", "pdf_url"]
 SHEET_TAB = "Drafts"
 _restore_checked = False
 
@@ -294,13 +295,15 @@ def set_status(draft_id: int, status: str, note: str | None = None, db_path=None
 
 @_mirrored
 def set_publish_result(draft_id: int, status: str, external_id: str | None = None, channel_id: str | None = None,
-                       image_url: str | None = None, slide_urls: list[str] | None = None, db_path=None) -> None:
+                       image_url: str | None = None, slide_urls: list[str] | None = None,
+                       pdf_url: str | None = None, db_path=None) -> None:
     with _conn(db_path) as con:
         con.execute("UPDATE drafts SET status = ?, external_id = COALESCE(?, external_id), "
                     "channel_id = COALESCE(?, channel_id), image_url = COALESCE(?, image_url), "
-                    "slide_urls = COALESCE(?, slide_urls), updated_at = ? WHERE id = ?",
+                    "slide_urls = COALESCE(?, slide_urls), pdf_url = COALESCE(?, pdf_url), updated_at = ? "
+                    "WHERE id = ?",
                     (status, external_id, channel_id, image_url, json.dumps(slide_urls) if slide_urls else None,
-                     _now(), draft_id))
+                     pdf_url, _now(), draft_id))
 
 
 def delete_where_notes_start(prefix: str, db_path=None) -> int:
