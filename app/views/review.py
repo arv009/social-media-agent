@@ -79,6 +79,79 @@ def show_image(d: dict, all_slides: bool = False):
         _image(img, f"Cover · {len(slides)} slides" if slides else None)
 
 
+@st.cache_resource
+def _avatar():
+    """The brand logo on a navy circle, used as the profile picture in previews."""
+    from PIL import Image, ImageDraw
+
+    brand = graphics.load_brand()
+    size = 160
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    ImageDraw.Draw(img).ellipse([0, 0, size - 1, size - 1], fill=brand["colors"]["primary"])
+    logo_path = ROOT / brand.get("logo_path", "")
+    if logo_path.is_file():
+        logo = Image.open(logo_path).convert("RGBA")
+        logo.thumbnail((int(size * 0.72), int(size * 0.5)))
+        img.paste(logo, ((size - logo.width) // 2, (size - logo.height) // 2), logo)
+    return img
+
+
+def _caption_html(text: str, prefix: str = "") -> str:
+    """The caption exactly as typed (line breaks, '- ' lines and hashtags shown as-is, like the platforms do)."""
+    import html
+
+    lead = f"<b>{html.escape(prefix)}</b> " if prefix else ""
+    return (f'<div style="white-space: pre-wrap; font-size: 0.95rem; line-height: 1.45">{lead}'
+            f"{html.escape(text)}</div>")
+
+
+def _slide_viewer(d: dict, slides: list[str], key: str, label: str):
+    if len(slides) == 1:
+        _image(slides[0])
+        return
+    n = st.select_slider(label, options=list(range(1, len(slides) + 1)), key=key,
+                         format_func=lambda i: f"{i} / {len(slides)}")
+    _image(slides[n - 1])
+
+
+@st.dialog("Post preview", width="large")
+def preview_dialog(d: dict):
+    """Roughly how the post will look on the platform: profile, caption, then the graphic, carousel or PDF."""
+    brand = graphics.load_brand()
+    slides = rq.slide_urls(d)
+    platform = d["platform"]
+    when = parse_time(d["suggested_time"])
+    st.caption(f"How draft #{d['id']} should look on {pname(platform)}"
+               + (f" · {when:%a %d %b, %I:%M %p}" if when else " · next Buffer queue slot"))
+    with st.container(border=True):
+        a, b = st.columns([1, 9], vertical_alignment="center")
+        a.image(_avatar(), width=48)
+        sub = {"linkedin": f"{brand.get('tagline', '')} · Now", "facebook": "Just now",
+               "instagram": brand.get("handle", "")}
+        b.markdown(f"**{brand['name']}**  \n:gray[{sub.get(platform, '')}]")
+        media_first = platform == "instagram"
+        if not media_first:
+            st.html(_caption_html(d["text"]))
+        if d.get("pdf_url") or (slides and platform == "linkedin"):
+            from social_agent.publishing import _pdf_title
+            st.markdown(f"**{_pdf_title(d)}** · :gray[{len(slides)} pages · PDF]")
+            _slide_viewer(d, slides, f"pv_page_{d['id']}", "Page")
+        elif slides:
+            _slide_viewer(d, slides, f"pv_slide_{d['id']}", "Slide")
+        elif d.get("image_url"):
+            _image(d["image_url"])
+        if media_first:
+            st.html(_caption_html(d["text"], brand.get("handle", brand["name"])))
+        st.caption({"linkedin": "Like · Comment · Repost · Send", "instagram": "Like · Comment · Share · Save"}
+                   .get(platform, "Like · Comment · Share"))
+    c1, c2 = st.columns(2)
+    if d.get("pdf_url"):
+        c1.link_button("Open PDF", d["pdf_url"], use_container_width=True)
+    if BUFFER_READY:
+        c2.link_button("Open Buffer", "https://publish.buffer.com", use_container_width=True)
+    st.caption("A close approximation: each platform may crop images or cut long captions with “see more”.")
+
+
 def notes_panel(d: dict):
     if d["predicted_engagement"] is not None:
         st.metric("Predicted engagement rate", f"{d['predicted_engagement']:.2%}")
@@ -356,6 +429,8 @@ def graphic_card(d: dict):
             when, use_queue = when_choice(d, str(d["id"]))
             if BUFFER_READY and not CLOUDINARY_READY and (d.get("image_url") or "").startswith("data/"):
                 st.warning("Add CLOUDINARY_URL so the image can be sent to Buffer (see Connections).")
+            if st.button("Preview post", key=f"gpreview_{d['id']}", icon=":material/visibility:"):
+                preview_dialog({**d, "suggested_time": when})
             b1, b2 = st.columns(2)
             go = "Approve & schedule" if BUFFER_READY else "Approve graphic"
             if b1.button(go, key=f"gapprove_{d['id']}", type="primary", use_container_width=True):
@@ -384,6 +459,8 @@ def approved_card(d: dict):
             when = parse_time(d["suggested_time"])
             if d["kind"] == "post" and when:
                 st.caption(f"Suggested time: {when:%a %d %b %Y, %I:%M %p}")
+            if d["kind"] == "post" and st.button("Preview", key=f"apreview_{d['id']}", icon=":material/visibility:"):
+                preview_dialog(d)
             cols = st.columns(3)
             if d["kind"] == "post":
                 if cols[0].button("Schedule in Buffer", key=f"buf_{d['id']}", type="primary",
@@ -483,6 +560,8 @@ elif section == "scheduled":
             c1.markdown(f"**{pname(d['platform'])} #{d['id']}** · {d['status']}"
                         + (f" · {when:%a %d %b, %I:%M %p}" if when else ""))
             c1.caption(d["text"][:160] + ("…" if len(d["text"]) > 160 else ""))
+            if c1.button("Preview", key=f"preview_{d['id']}", icon=":material/visibility:"):
+                preview_dialog(d)
             with c2:
                 slides = rq.slide_urls(d)
                 if d.get("image_url"):
