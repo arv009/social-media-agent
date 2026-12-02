@@ -90,11 +90,18 @@ def engagement_rate(df: pd.DataFrame) -> pd.Series:
 def build_features(df: pd.DataFrame, with_target: bool = True) -> pd.DataFrame:
     """Add feature columns (and the target) to a standard-schema DataFrame."""
     out = df.copy()
-    ts = pd.to_datetime(out["posted_at"])
+    ts = pd.to_datetime(out["posted_at"], format="mixed")
     out["hour"] = ts.dt.hour
     out["day_of_week"] = ts.dt.dayofweek.map(dict(enumerate(DAYS)))
     out["is_weekend"] = (ts.dt.dayofweek >= 5).astype(int)
     out["time_of_day"] = out["hour"].apply(time_of_day)
+    # LinkedIn exports only give the date: treat the time as unknown instead of midnight.
+    if "source" in out:
+        unknown = (out["source"] == "linkedin_export") & (ts.dt.hour == 0) & (ts.dt.minute == 0)
+        if unknown.any():
+            known = out.loc[~unknown, "hour"]
+            out.loc[unknown, "hour"] = int(known.median()) if len(known) else 12
+            out.loc[unknown, "time_of_day"] = "unknown"
 
     tf = out["text"].fillna("").apply(text_features).apply(pd.Series)
     out[tf.columns] = tf

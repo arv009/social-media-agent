@@ -24,10 +24,23 @@ META_JSON = ROOT / "models/training_meta.json"
 MIN_REAL = 30  # real posts needed before the sample data is left out
 
 
-def load_posts() -> pd.DataFrame:
+def _base_posts() -> pd.DataFrame:
     if POSTS_CSV.exists():
         return pd.read_csv(POSTS_CSV)
     return pd.read_csv(SAMPLE_CSV) if SAMPLE_CSV.exists() else pd.DataFrame()
+
+
+def load_posts() -> pd.DataFrame:
+    """All posts for learning: Buffer/sample data plus LinkedIn analytics exports you imported."""
+    base = _base_posts()
+    try:
+        from .linkedin_export import imported_posts
+        extra = imported_posts()
+    except Exception:  # noqa: BLE001  (an unreachable sheet shouldn't stop training on the rest)
+        extra = pd.DataFrame()
+    if extra.empty:
+        return base
+    return combine(base, extra) if not base.empty else extra
 
 
 def data_counts(df: pd.DataFrame | None = None) -> dict:
@@ -61,7 +74,7 @@ def sync_from_buffer(limit: int = 300) -> int:
     new = BufferClient().sent_posts_frame(limit=limit)
     if new.empty:
         return 0
-    existing = load_posts()
+    existing = _base_posts()
     POSTS_CSV.parent.mkdir(parents=True, exist_ok=True)
     combine(existing, new).to_csv(POSTS_CSV, index=False)
     return len(new)

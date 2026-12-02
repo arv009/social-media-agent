@@ -4,13 +4,13 @@ import streamlit as st
 from learning import auto_learn
 from ui import ROOT, flash, pname, show_flash
 
-from social_agent import buffer_api, training
+from social_agent import buffer_api, linkedin_export, training
 from social_agent import model as m
 from social_agent.features import TARGET, build_features
 
 
 @st.cache_data(ttl=120)
-def load_frame(mtime: float) -> tuple[pd.DataFrame, str, dict]:
+def load_frame(version) -> tuple[pd.DataFrame, str, dict]:
     raw = training.load_posts()
     df, mode = training.training_frame(raw)
     return build_features(df), mode, training.data_counts(raw)
@@ -68,16 +68,45 @@ with st.container(border=True):
                 flash(f"Couldn't retrain: {e}", "error")
         load_frame.clear()
         st.rerun()
+    with st.expander("Add LinkedIn analytics exports (.xlsx)"):
+        st.caption("In LinkedIn: Analytics > Content or Followers > Export. Upload the Post performance and/or "
+                   "Aggregate analytics files. Posts are added to the training data; follower totals go to the "
+                   "Dashboard history; audience demographics are given to the agent. Exports have no captions "
+                   "or posting times, so these posts teach media type, day and results, not wording or hour.")
+        files = st.file_uploader("LinkedIn exports", type=["xlsx"], accept_multiple_files=True,
+                                 key="li_exports", label_visibility="collapsed")
+        if st.button("Import and retrain", type="primary", disabled=not files):
+            with st.spinner("Importing and retraining…"):
+                try:
+                    res = linkedin_export.import_files([(f.name, f.getvalue()) for f in files])
+                    parts = [f"{res['posts_in_files']} posts ({res['posts_total']} LinkedIn posts saved in total)"]
+                    if res["followers"]:
+                        parts.append(f"followers {res['followers']:,} ({res['follower_days']} days of history)")
+                    if res["audience_rows"]:
+                        parts.append(f"{res['audience_rows']} audience details")
+                    msg = "Imported " + ", ".join(parts) + "."
+                    try:
+                        meta = training.retrain()
+                        msg += f" Retrained on {meta['rows_used']} posts ({meta['mode']} data)."
+                    except ValueError as e:
+                        msg += f" Not retrained yet: {e}"
+                    flash(msg)
+                except linkedin_export.ImportError_ as e:
+                    flash(f"Couldn't import: {e}", "error")
+            load_frame.clear()
+            st.rerun()
+        st.caption(f"Saved LinkedIn posts from exports: {len(linkedin_export.imported_posts())}")
     if training.COMPARISON_CSV.exists():
         with st.expander("Model comparison (latest training)"):
             st.dataframe(pd.read_csv(training.COMPARISON_CSV, index_col=0).round(3), use_container_width=True)
 
 # ---------- patterns ----------
 path = training.POSTS_CSV if training.POSTS_CSV.exists() else training.SAMPLE_CSV
-if not path.exists():
+version = (path.stat().st_mtime if path.exists() else 0, len(linkedin_export.imported_posts()))
+df, mode, counts = load_frame(version)
+if df.empty:
     st.info("No performance data yet.")
     st.stop()
-df, mode, counts = load_frame(path.stat().st_mtime)
 cols = st.columns(max(df["platform"].nunique(), 1))
 for col, (platform, g) in zip(cols, df.groupby("platform")):
     col.metric(pname(platform), f"{g[TARGET].mean():.2%}", help=f"Average engagement rate over {len(g)} posts")
@@ -91,4 +120,6 @@ with right:
     st.bar_chart(df.pivot_table(index="topic", columns="platform", values=TARGET, aggfunc="mean")
                  .rename(columns=pname), stack=False)
 st.markdown("**What the agent is told before writing**")
-st.code(m.insights_to_prompt(m.generate_insights(df), note=training.insights_note(mode, counts)), language=None)
+prompt = m.insights_to_prompt(m.generate_insights(df), note=training.insights_note(mode, counts))
+who = linkedin_export.audience_summary()
+st.code(prompt + (f"\n\nWho the audience is (from LinkedIn analytics):\n{who}" if who else ""), language=None)

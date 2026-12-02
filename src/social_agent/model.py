@@ -131,8 +131,9 @@ def generate_insights(df: pd.DataFrame, min_posts: int = 8) -> dict:
         lines = []
         for col, label in [("media_type", "media"), ("topic", "topic"), ("tone", "tone"),
                            ("time_of_day", "time of day"), ("day_of_week", "day")]:
-            counts = g[col].value_counts()
-            lift = _lift(g[g[col].isin(counts[counts >= min_posts].index)], col)
+            gg = g[g["time_of_day"] != "unknown"] if col == "time_of_day" else g
+            counts = gg[col].value_counts()
+            lift = _lift(gg[gg[col].isin(counts[counts >= min_posts].index)], col)
             if len(lift) >= 2:
                 lines.append(f"Best {label}: {lift.index[0]} ({lift.iloc[0]:+.0%} vs average); "
                              f"worst: {lift.index[-1]} ({lift.iloc[-1]:+.0%}).")

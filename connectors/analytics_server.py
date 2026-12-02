@@ -22,9 +22,11 @@ _cache: dict = {}
 
 
 def _posts() -> pd.DataFrame:
-    mtime = POSTS_CSV.stat().st_mtime
+    import time
+    # refresh when posts.csv changes or every 2 minutes (imported LinkedIn exports live in the sheet)
+    mtime = (POSTS_CSV.stat().st_mtime if POSTS_CSV.exists() else 0, int(time.time() // 120))
     if _cache.get("posts_mtime") != mtime:
-        _cache["posts"] = build_features(pd.read_csv(POSTS_CSV))
+        _cache["posts"] = build_features(training.load_posts())
         _cache["posts_mtime"] = mtime
     return _cache["posts"]
 
@@ -82,9 +84,13 @@ def top_posts(platform: str, n: int = 5, worst: bool = False) -> str:
 def content_insights() -> str:
     """What has worked for this account per platform (best media type, topic, tone, day, time,
     hashtag count, effect of questions, calls to action and links). Read this before writing posts."""
-    df, mode = training.training_frame(pd.read_csv(POSTS_CSV))
-    note = training.insights_note(mode, training.data_counts(pd.read_csv(POSTS_CSV)))
-    return m.insights_to_prompt(m.generate_insights(build_features(df)), note=note)
+    raw = training.load_posts()
+    df, mode = training.training_frame(raw)
+    note = training.insights_note(mode, training.data_counts(raw))
+    text = m.insights_to_prompt(m.generate_insights(build_features(df)), note=note)
+    from social_agent.linkedin_export import audience_summary
+    who = audience_summary()
+    return f"{text}\n\nWho the audience is (from LinkedIn analytics):\n{who}" if who else text
 
 
 @mcp.tool()
