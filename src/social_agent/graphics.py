@@ -5,8 +5,13 @@ Four layouts (see "layouts" in brand.json):
   list      numbered list: label tag, headline, 3-5 numbered rows, chevrons
   question  condensed uppercase headline with an underline
   card      email-style white card with headline, body and a notification pill
+  stat      headline over a giant gold number/word with a small spaced-out word across it
+  banner    big uppercase headline; highlighted words sit on a gold bar; gold triangle stacks
+  quote     quote in an open gold frame, author underneath
+  tip       carousel inner slide: gold background, navy body text, page circle, checker pattern
+  cta       closing slide: gold uppercase call to action on navy, page circle, checker pattern
 
-Headline words can be highlighted (cover, list, question). Colors, fonts, logo, handle and website come from brand.json. Fonts are bundled in assets/fonts
+Headline words can be highlighted (all layouts except card and tip). Colors, fonts, logo, handle and website come from brand.json. Fonts are bundled in assets/fonts
 so images look the same on Streamlit Cloud. assets/logo.png is the white logo used on the navy
 background (assets/logo_dark.png is the navy version, for light backgrounds).
 """
@@ -23,7 +28,7 @@ EXPORT_DIR = ROOT / "data" / "exports"
 
 SIZE = (1080, 1080)  # the brand's Canva designs are square
 SIZES = {"instagram": SIZE, "facebook": SIZE, "linkedin": SIZE}
-LAYOUTS = ["cover", "list", "question", "card"]
+LAYOUTS = ["cover", "list", "question", "card", "stat", "banner", "quote", "tip", "cta"]
 _OLD_STYLES = {"bold": "question", "light": "card", "accent": "cover"}  # earlier style names
 
 
@@ -271,7 +276,168 @@ def _card(img, brand, headline, subtext, label, **_):
         _footer(img, brand)
 
 
-_RENDER = {"cover": _cover, "list": _list, "question": _question, "card": _card}
+# ---------- layouts from the second reference set (canva.link/cxxf44ubfj0sbki) ----------
+
+def _checker(d, x, y, cell, color, rows=6, flip=False):
+    """Diagonal checkerboard band, like the brand's carousel slides."""
+    for r in range(rows):
+        for k in range(4):  # a 4-cell-wide diagonal band, every other cell filled
+            col = r + k if not flip else rows - 1 - r + k
+            if (r + col) % 2 == 0:
+                d.rectangle([x + col * cell, y + r * cell, x + (col + 1) * cell - 1, y + (r + 1) * cell - 1],
+                            fill=color)
+
+
+def _page_circle(d, brand, cx, cy, ring, inner, text_fill, page):
+    d.ellipse([cx - 62, cy - 62, cx + 62, cy + 62], fill=ring)
+    d.ellipse([cx - 46, cy - 46, cx + 46, cy + 46], fill=inner)
+    f = _font(brand, "bold", 34)
+    box = d.textbbox((0, 0), page, font=f)
+    d.text((cx - (box[2] - box[0]) / 2 - box[0], cy - (box[3] - box[1]) / 2 - box[1]), page, font=f, fill=text_fill)
+
+
+def _triangles(d, x, y, color, n=5, size=26):
+    for i in range(n):
+        top = y + i * (size + 8)
+        d.polygon([(x + size / 2, top), (x + size, top + size), (x, top + size)], fill=color)
+
+
+def _spaced(d, text, font, cx, y, fill, tracking):
+    widths = [d.textlength(ch, font=font) for ch in text]
+    total = sum(widths) + tracking * (len(text) - 1)
+    x = cx - total / 2
+    for ch, cw in zip(text, widths):
+        d.text((x, y), ch, font=font, fill=fill)
+        x += cw + tracking
+    return total
+
+
+def _stat(img, brand, headline, label, subtext, highlight="", **_):
+    """Headline, then a giant gold number or word (label) with a spaced word (subtext) across it."""
+    d = ImageDraw.Draw(img)
+    c = brand["colors"]
+    w, h = img.size
+    _logo(img, brand, w // 2, 0, 60, 1.0)
+    font, lines, size = _fit(d, brand, "heavy", headline, w - 180, 250, 92, 48, 1.1, max_lines=3)
+    y = _draw_lines(d, lines, font, size, 90, 210, c["text_on_primary"], 1.1, "center", w - 180,
+                    mask=highlight_mask(headline, highlight), hl_fill=c["accent"])
+    big = (label or "").upper() or "?"
+    top = max(y + 40, 520)
+    bf, _, bs = _fit(d, brand, "heavy", big, w - 200, h - top - 90, 460, 120, 1.0, max_lines=1)
+    box = d.textbbox((0, 0), big, font=bf)
+    bx = (w - (box[2] - box[0])) / 2 - box[0]
+    d.text((bx, top - box[1]), big, font=bf, fill=c["accent"])
+    bottom = top + box[3] - box[1]
+    if subtext:
+        sf = _font(brand, "regular", 58)
+        mid = top + (bottom - top) * 0.42
+        word = subtext.upper()
+        total = sum(d.textlength(ch, font=sf) for ch in word) + 14 * (len(word) - 1)
+        d.rectangle([w / 2 - total / 2 - 26, mid - 12, w / 2 + total / 2 + 26, mid + 78], fill=c["primary"])
+        _spaced(d, word, sf, w / 2, mid, c["text_on_primary"], 14)
+    d.line([(110, bottom + 30), (w - 110, bottom + 30)], fill=c["text_on_primary"], width=6)
+
+
+def _banner(img, brand, headline, highlight="", **_):
+    """Big uppercase headline; the highlighted words (or the middle line) sit on a gold bar in navy."""
+    d = ImageDraw.Draw(img)
+    c = brand["colors"]
+    w, h = img.size
+    pad = 110
+    _triangles(d, 46, 36, c["accent"])
+    _triangles(d, w - 76, h - 196, c["accent"])
+    _logo(img, brand, w // 2, 0, 60, 1.0)
+    text = headline.upper()
+    font, lines, size = _fit(d, brand, "heavy", text, w - 2 * pad - 30, int(h * 0.6), 150, 60, 1.25, max_lines=4)
+    mask = highlight_mask(headline, highlight)
+    if not any(mask) and len(lines) >= 2:  # no highlight chosen: bar the middle line, like the reference
+        mid = len(lines) // 2 if len(lines) > 2 else 1
+        start = sum(len(l.split()) for l in lines[:mid])
+        mask = [start <= i < start + len(lines[mid].split()) for i in range(len(text.split()))]
+    step = int(size * 1.25)
+    y = (h - len(lines) * step) / 2 + 60
+    k = 0
+    for line in lines:
+        words = line.split()
+        flags = mask[k:k + len(words)]
+        xs = [pad + d.textlength(" ".join(words[:j]) + (" " if j else ""), font=font) for j in range(len(words))]
+        if any(flags):
+            first = flags.index(True)
+            last = len(flags) - 1 - flags[::-1].index(True)
+            x0 = xs[first] - 18
+            x1 = xs[last] + d.textlength(words[last], font=font) + 18
+            box = d.textbbox((0, y), "H", font=font)
+            d.rectangle([x0, box[1] - size * 0.16, x1, box[3] + size * 0.16], fill=c["accent"])
+        for j, word in enumerate(words):
+            d.text((xs[j], y), word, font=font, fill=c["primary"] if flags[j] else c["text_on_primary"])
+        k += len(words)
+        y += step
+
+
+def _quote(img, brand, headline, label, highlight="", **_):
+    """The quote (headline) inside an open gold frame, with the author (label) below it."""
+    d = ImageDraw.Draw(img)
+    c = brand["colors"]
+    w, h = img.size
+    _logo(img, brand, w // 2, 0, 70, 1.0)
+    x0, y0, x1, y1 = 40, 330, w - 110, 760
+    d.rounded_rectangle([x0, y0, x1, y1], radius=34, outline=c["accent"], width=14)
+    d.rectangle([x0 - 10, y0 + 40, x0 + 20, y1 + 10], fill=c["primary"])  # open on the left...
+    d.rectangle([x0 - 10, y1 - 20, int(w * 0.52), y1 + 20], fill=c["primary"])  # ...and bottom-left
+    quote = headline.strip().strip('"\u201c\u201d')
+    quote = f"\u201c{quote}\u201d"
+    inner = x1 - x0 - 140
+    font, lines, size = _fit(d, brand, "medium", quote, inner, y1 - y0 - 190, 52, 28, 1.35)
+    block = len(lines) * size * 1.35
+    y = y0 + (y1 - y0 - block - (70 if label else 0)) / 2
+    y = _draw_lines(d, lines, font, size, x0 + 70, y, c["text_on_primary"], 1.35, "center", inner,
+                    mask=highlight_mask(quote, highlight), hl_fill=c["accent"])
+    if label:
+        af = _font(brand, "bold", 40)
+        d.text((x0 + 70 + (inner - d.textlength(label, font=af)) / 2, y + 30), label, font=af,
+               fill=c["text_on_primary"])
+
+
+def _tip(img, brand, headline, label, page, **_):
+    """Carousel inner slide: gold background, navy body text, page circle and a checker pattern."""
+    d = ImageDraw.Draw(img)
+    c = brand["colors"]
+    w, h = img.size
+    d.rectangle([0, 0, w, h], fill=c["accent"])
+    _page_circle(d, brand, w - 120, 120, c["primary"], c["accent"], c["primary"], page)
+    flip = int(re.sub(r"\D", "", page) or 0) % 2 == 0
+    if flip:
+        _checker(d, 70, 90, 34, c["primary"])
+    else:
+        _checker(d, 0, h - 220, 34, c["primary"], flip=True)
+    pad, max_w = 110, int(w * 0.68)
+    y_top, y_bot = 300, h - 260
+    if label:
+        lf, ll, ls = _fit(d, brand, "heavy", label.upper(), max_w, 200, 72, 40, 1.05, max_lines=2)
+    font, lines, size = _fit(d, brand, "medium", headline, max_w, y_bot - y_top - (220 if label else 0), 64, 34, 1.3)
+    block = len(lines) * size * 1.3 + ((len(ll) * ls * 1.05 + 30) if label else 0)
+    y = y_top + (y_bot - y_top - block) / 2
+    if label:
+        y = _draw_lines(d, ll, lf, ls, pad, y, c["primary"], 1.05) + 30
+    _draw_lines(d, lines, font, size, pad, y, c["primary"], 1.3)
+
+
+def _cta(img, brand, headline, page, highlight="", **_):
+    """Closing slide: big gold uppercase call to action on navy, page circle, checker pattern."""
+    d = ImageDraw.Draw(img)
+    c = brand["colors"]
+    w, h = img.size
+    _page_circle(d, brand, w - 120, 120, c["accent"], c["primary"], c["text_on_primary"], page)
+    _checker(d, w - 250, h - 230, 34, c["accent"])
+    text = headline.upper()
+    font, lines, size = _fit(d, brand, "heavy", text, int(w * 0.76), int(h * 0.5), 120, 56, 1.05, max_lines=4)
+    y = (h - len(lines) * size * 1.05) / 2
+    _draw_lines(d, lines, font, size, 110, y, c["accent"], 1.05, mask=highlight_mask(headline, highlight),
+                hl_fill=c["text_on_primary"])
+
+
+_RENDER = {"cover": _cover, "list": _list, "question": _question, "card": _card,
+           "stat": _stat, "banner": _banner, "quote": _quote, "tip": _tip, "cta": _cta}
 
 
 def make_post_graphic(headline: str, subtext: str = "", platform: str = "instagram", style: str | None = None,

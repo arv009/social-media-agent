@@ -27,10 +27,18 @@
     "cover": "Carousel cover: huge gold uppercase headline, page number, gold half-circle with arrow. Use for the first slide of a how-to or tips post.",
     "list": "Numbered list: gold label tag, bold white headline, 3-5 numbered rows. Use for tips, steps, checklists.",
     "question": "Question/statement: tall condensed white uppercase headline with an underline. Use for hooks and questions.",
-    "card": "Email card: white card with headline, short body and a gold 'New Email Received' pill. Use for email-marketing or story-style posts."
+    "card": "Email card: white card with headline, short body and a gold 'New Email Received' pill. Use for email-marketing or story-style posts.",
+    "stat": "Big number: white headline above a giant gold number or short word (label, e.g. '5K') with a small spaced-out word across it (subtext, e.g. 'FOLLOWERS'). Use for myths, numbers and results.",
+    "banner": "Bold statement: big white uppercase headline where the highlighted words sit on a gold bar (the middle line if none chosen), gold triangles in the corners. Use for hooks, questions and polls.",
+    "quote": "Quote: the headline is the quote, inside an open gold frame, with the author (label) underneath. Use for quotes and testimonials.",
+    "tip": "Carousel inner slide: gold background, navy body text (headline, up to ~25 words) with an optional bold title (label), page number circle. Use for one tip or step.",
+    "cta": "Closing slide: big gold uppercase call to action on navy (e.g. 'Save this post if you find it useful'), page circle. Use for the last slide or a call to action."
   },
   "voice": "Friendly, practical and encouraging. Short sentences. No jargon. Light use of emojis.",
   "logo_dark_path": "assets/logo_dark.png",
   "tagline": "Shaping Digital Presence",
-  "show_footer": false
+  "show_footer": false,
+  "reference_designs": [
+    "https://canva.link/cxxf44ubfj0sbki"
+  ]
 }

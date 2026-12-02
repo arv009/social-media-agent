@@ -1,7 +1,7 @@
 """Turn the reviewer's note ("make it a list of 4 tips, shorter headline") into a new graphic plan.
 
 Claude reads the approved caption, the current plan and the note, and returns a plan for one of the brand
-layouts (cover, list, question, card). The app then redraws the graphic from that plan.
+layouts (see graphics.LAYOUTS). The app then redraws the graphic from that plan.
 """
 import json
 from typing import Literal
@@ -14,18 +14,21 @@ from .agent import MODEL
 
 
 class GraphicPlan(BaseModel):
-    layout: Literal["cover", "list", "question", "card"]
-    headline: str = Field(description="Main text on the image. Under 8 words for cover/question, under 6 for list.")
-    label: str = Field(description="Small gold tag above a list headline, or the email subject for the card layout. "
+    layout: Literal["cover", "list", "question", "card", "stat", "banner", "quote", "tip", "cta"]
+    headline: str = Field(description="Main text on the image. Under 8 words for cover/question/banner/stat, under 6 "
+                                      "for list; the quote for quote; the tip itself (under 25 words) for tip.")
+    label: str = Field(description="list: small gold tag above the headline; card: email subject; stat: the giant "
+                                   "number or short word (e.g. '5K'); quote: the author; tip: optional bold title. "
                                    "Empty string if not used.")
     items: list[str] = Field(description="3 to 5 short items for the list layout (under 8 words each); "
                                          "empty list for other layouts.")
-    subtext: str = Field(description="Body text for the card layout, under 25 words; empty string otherwise.")
+    subtext: str = Field(description="card: body text, under 25 words; stat: the small word across the big number "
+                                     "(e.g. 'followers'); empty string otherwise.")
     highlight: str = Field(description="Exact words from the headline to show in the brand's highlight color "
                                        "(gold; white on the cover layout, whose headline is already gold). Several "
                                        "phrases can be separated by commas. Use this whenever the reviewer asks to "
                                        "color, highlight or emphasize part of the headline. Empty string if none. "
-                                       "Works on cover, list and question layouts.")
+                                       "Works on every layout except card and tip.")
     summary: str = Field(description="One short sentence saying what you changed, for the reviewer.")
 
 
@@ -59,5 +62,7 @@ def revise_plan(caption: str, platform: str, current: dict, note: str) -> dict:
     data = plan.model_dump()
     if data["layout"] == "list" and not data["items"]:
         raise DesignError("The list layout needs items. Say which tips or steps to list.")
+    if data["layout"] == "stat" and not data["label"]:
+        raise DesignError("The stat layout needs a number or short word to show big (e.g. 5K).")
     data["items"] = data["items"][:5] or None
     return data

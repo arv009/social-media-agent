@@ -29,9 +29,11 @@ def make_post_graphic(headline: str, layout: str = "question", subtext: str = ""
     Args:
         headline: The main text. Keep it short: under 8 words for cover/question, under 6 for list.
         layout: cover (carousel first slide: big gold headline), list (numbered tips/steps),
-            question (hook or question, condensed uppercase) or card (email-style card with body text).
+            question (hook or question, condensed uppercase), card (email-style card with body text),
+            stat (giant gold number in label + small word in subtext), banner (headline with words on a gold bar),
+            quote (headline = quote, label = author), tip (carousel slide, gold background) or cta (closing slide).
         subtext: Body text for the card layout (under 25 words).
-        label: Small gold tag above the list headline, or the email subject for the card layout.
+        label: list: gold tag; card: email subject; stat: the giant number/word; quote: author; tip: title.
         items_json: For the list layout: JSON list of 3-5 short items, e.g. ["Post 3x a week", "Reply fast"].
         platform: instagram, facebook or linkedin.
         page: Page number shown on the cover layout, e.g. "01".

@@ -69,8 +69,11 @@ brand_guidelines for the voice.
 best_posting_times for the winner.
 4. Submit the best variant with submit_post_draft: the caption, suggested_time, predicted engagement, a \
 one-line agent_notes explaining why it won, and a graphic plan (graphic_layout + graphic_headline, plus \
-graphic_items_json for list or graphic_subtext for card). Layouts: cover (first slide of a how-to), list \
-(3-5 tips or steps), question (a hook or question), card (email/story style). Do NOT make the image \
+graphic_items_json for list, graphic_subtext for card/stat, graphic_label for stat/quote, and \
+graphic_highlight for the key words). Layouts: cover (first slide of a how-to), list (3-5 tips or steps), \
+question (a hook or question), banner (a bold statement or poll), stat (a number or myth, e.g. 5K followers), \
+quote (a quote or testimonial), card (email/story style), tip and cta (carousel slides). Vary the layouts \
+between posts. Do NOT make the image \
 yourself: the app creates it after the human approves the caption, then they approve the graphic and the \
 post is scheduled in Buffer automatically.
 5. Tell the user the draft number, that it's waiting in the Review queue, and summarize the other variants.

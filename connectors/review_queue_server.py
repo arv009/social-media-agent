@@ -33,11 +33,12 @@ def submit_post_draft(platform: str, text: str, media_type: str = "none", image_
         predicted_engagement: Engagement rate predicted by the analytics model (e.g. 0.052).
         agent_notes: Short reason for the choices made (shown to the reviewer).
         graphic_layout: Plan for the post's graphic, created AFTER the human approves the caption:
-            cover, list, question or card. Leave empty for a text-only post.
+            cover, list, question, card, stat, banner, quote, tip or cta. Leave empty for a text-only post.
         graphic_headline: Short headline for the graphic (under 8 words; under 6 for list).
-        graphic_label: Gold tag above the list headline, or the email subject for the card layout.
+        graphic_label: list: gold tag above the headline; card: email subject; stat: the giant number or
+            word (e.g. "5K"); quote: the author; tip: optional bold title.
         graphic_items_json: For the list layout: JSON list of 3-5 short items.
-        graphic_subtext: Body text for the card layout (under 25 words).
+        graphic_subtext: card: body text (under 25 words); stat: small word across the number ("followers").
         graphic_highlight: Exact headline words to show in gold (white on the cover layout), e.g. "check first".
             Optional; use it to emphasize the key words. Cover, list and question layouts.
     """
@@ -60,8 +61,9 @@ def submit_post_draft(platform: str, text: str, media_type: str = "none", image_
                 items = [str(i) for i in json.loads(graphic_items_json)]
             except (ValueError, TypeError) as e:
                 raise ToolError(f"graphic_items_json must be a JSON list of strings ({e}).") from e
-        if graphic_layout not in ("cover", "list", "question", "card"):
-            raise ToolError("graphic_layout must be cover, list, question or card.")
+        from social_agent.graphics import LAYOUTS
+        if graphic_layout not in LAYOUTS:
+            raise ToolError(f"graphic_layout must be one of {', '.join(LAYOUTS)}.")
         if graphic_layout == "list" and not items:
             raise ToolError("The list layout needs 3-5 items in graphic_items_json.")
         spec = {"layout": graphic_layout, "headline": graphic_headline or "", "label": graphic_label or "",

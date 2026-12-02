@@ -243,17 +243,21 @@ def graphic_card(d: dict):
                                       index=graphics.LAYOUTS.index(spec.get("layout", "question")))
                 headline = st.text_input("Headline", spec.get("headline", ""), key=f"hl_{d['id']}_{v}")
                 highlight = st.text_input("Highlight words (gold)", spec.get("highlight", ""), key=f"hi_{d['id']}_{v}",
-                                          help="Words from the headline to color gold (white on the cover layout). "
-                                               "Separate several phrases with commas. Cover, list and question.")
-                label = st.text_input("Label / subject", spec.get("label", ""), key=f"lb_{d['id']}_{v}")
+                                          help="Words from the headline to color gold (white on gold headlines; a gold bar on banner). "
+                                               "Separate several phrases with commas.")
+                label = st.text_input("Label", spec.get("label", ""), key=f"lb_{d['id']}_{v}",
+                                      help="list: gold tag · card: email subject · stat: the big number (e.g. 5K) · "
+                                           "quote: author · tip: bold title")
                 items = st.text_area("List items (one per line, list layout)", "\n".join(spec.get("items") or []),
                                      key=f"it_{d['id']}_{v}")
-                subtext = st.text_area("Body text (card layout)", spec.get("subtext", ""), key=f"st_{d['id']}_{v}")
+                subtext = st.text_area("Body text (card) / small word (stat)", spec.get("subtext", ""), key=f"st_{d['id']}_{v}")
                 if st.button("Regenerate graphic", key=f"regen_{d['id']}"):
                     new = {"layout": layout, "headline": headline, "label": label, "subtext": subtext, "highlight": highlight,
                            "items": [i.strip() for i in items.splitlines() if i.strip()] or None}
                     if layout == "list" and not new["items"]:
                         st.error("The list layout needs at least one item.")
+                    elif layout == "stat" and not label.strip():
+                        st.error("The stat layout needs a Label: the big number or word, e.g. 5K.")
                     else:
                         rq.set_graphic(d["id"], make_graphic(d, new), new)
                         st.rerun()
