@@ -38,6 +38,16 @@ class BufferError(Exception):
     pass
 
 
+def post_metadata(platform: str | None) -> dict | None:
+    """Per-network settings for createPost: a regular feed post (not a story or reel)."""
+    platform = (platform or "").lower()
+    if platform == "instagram":
+        return {"instagram": {"type": "post", "shouldShareToFeed": True}}
+    if platform == "facebook":
+        return {"facebook": {"type": "post"}}
+    return None
+
+
 class BufferClient:
     def __init__(self, api_key: str | None = None, session: requests.Session | None = None):
         self.key = api_key or os.getenv("BUFFER_API_KEY")
@@ -96,11 +106,15 @@ class BufferClient:
 
     # ---------- posting ----------
     def create_post(self, channel_id: str, text: str, image_url: str | None = None,
-                    due_at: datetime | None = None) -> dict:
-        """Schedule at due_at (timezone-aware) or add to the channel's Buffer queue when due_at is None."""
+                    due_at: datetime | None = None, platform: str | None = None) -> dict:
+        """Schedule at due_at (timezone-aware) or add to the channel's Buffer queue when due_at is None.
+        `platform` adds the per-network settings Buffer requires (Instagram and Facebook need a post type)."""
         inp = {"text": text, "channelId": channel_id, "schedulingType": "automatic",
                "mode": "customScheduled" if due_at else "addToQueue",
                "assets": [{"image": {"url": image_url}}] if image_url else []}
+        meta = post_metadata(platform)
+        if meta:
+            inp["metadata"] = meta
         if due_at:
             inp["dueAt"] = due_at.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         q = """mutation($input: CreatePostInput!) { createPost(input: $input) {

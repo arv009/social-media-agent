@@ -96,7 +96,8 @@ def schedule_with_buffer(draft_id: int, use_queue: bool = False) -> str:
             t = t if t.tzinfo else t.replace(tzinfo=local_tz())
             if t > datetime.now(t.tzinfo) + timedelta(minutes=5):
                 due = t
-        post = client.create_post(channel["id"], draft["text"], image_url=image_url, due_at=due)
+        post = client.create_post(channel["id"], draft["text"], image_url=image_url, due_at=due,
+                                  platform=draft["platform"])
     except (buffer_api.BufferError, image_host.ImageHostError) as e:
         rq.set_publish_result(draft_id, "failed", image_url=image_url if image_url else None)
         raise PublishError(str(e)) from e

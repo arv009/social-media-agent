@@ -410,8 +410,17 @@ else:
         if stuck:
             pick = st.selectbox("Send a rejected or failed draft back to review", [None] + [d["id"] for d in stuck],
                                 format_func=lambda i: "Choose…" if i is None else f"#{i}")
-            if pick and st.button("Back to review"):
+            picked = next((d for d in stuck if d["id"] == pick), None)
+            b1, b2, _ = st.columns([1, 1.3, 2])
+            if pick and b1.button("Back to review", use_container_width=True):
                 rq.send_back_to_pending(pick)
+                st.rerun()
+            # A failed schedule keeps its approved caption and graphic: just try Buffer again.
+            if picked and picked["status"] == "failed" and b2.button("Try scheduling again", type="primary",
+                                                                     use_container_width=True):
+                rq.set_status(pick, "approved")
+                st.session_state.goto_section = "approved"
+                flash(f"Draft #{pick} is back in Approved. Schedule it from there.", "info")
                 st.rerun()
     else:
         st.info("No drafts yet.")
