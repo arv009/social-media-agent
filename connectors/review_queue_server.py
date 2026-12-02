@@ -20,7 +20,8 @@ def submit_post_draft(platform: str, text: str, media_type: str = "none", image_
                       predicted_engagement: float | None = None, agent_notes: str | None = None,
                       graphic_layout: str | None = None, graphic_headline: str | None = None,
                       graphic_label: str | None = None, graphic_items_json: str | None = None,
-                      graphic_subtext: str | None = None, graphic_highlight: str | None = None) -> str:
+                      graphic_subtext: str | None = None, graphic_highlight: str | None = None,
+                      graphic_slides_json: str | None = None, graphic_title: str | None = None) -> str:
     """Save a social media post draft to the review queue for a human to approve.
 
     Args:
@@ -33,14 +34,22 @@ def submit_post_draft(platform: str, text: str, media_type: str = "none", image_
         predicted_engagement: Engagement rate predicted by the analytics model (e.g. 0.052).
         agent_notes: Short reason for the choices made (shown to the reviewer).
         graphic_layout: Plan for the post's graphic, created AFTER the human approves the caption:
-            cover, list, question, card, stat, banner, quote, tip or cta. Leave empty for a text-only post.
+            cover, list, question, card, stat, banner, quote, tip, cta, or carousel (several slides: LinkedIn
+            gets them as a swipeable PDF, Instagram/Facebook as a multi-image post). Leave empty for text-only.
         graphic_headline: Short headline for the graphic (under 8 words; under 6 for list).
         graphic_label: list: gold tag above the headline; card: email subject; stat: the giant number or
             word (e.g. "5K"); quote: the author; tip: optional bold title.
         graphic_items_json: For the list layout: JSON list of 3-5 short items.
         graphic_subtext: card: body text (under 25 words); stat: small word across the number ("followers").
         graphic_highlight: Exact headline words to show in gold (white on the cover layout), e.g. "check first".
-            Optional; use it to emphasize the key words. Cover, list and question layouts.
+            Optional; use it to emphasize the key words.
+        graphic_slides_json: For carousel: JSON list of 3-8 slides in order, each like
+            {"layout": "cover", "headline": "How to build a strong brand"}; usually a cover first, one "tip"
+            slide per point ({"layout": "tip", "headline": "the tip, under 25 words", "label": "optional title"}),
+            and a "cta" last ({"layout": "cta", "headline": "Save this post if you find it useful"}). Slides can
+            also use list, stat, quote, banner or question with the same fields as the single-image graphic
+            (label, items, subtext, highlight).
+        graphic_title: For carousel: short title shown on the LinkedIn document.
     """
     if suggested_time:
         from datetime import timedelta
@@ -61,15 +70,22 @@ def submit_post_draft(platform: str, text: str, media_type: str = "none", image_
                 items = [str(i) for i in json.loads(graphic_items_json)]
             except (ValueError, TypeError) as e:
                 raise ToolError(f"graphic_items_json must be a JSON list of strings ({e}).") from e
-        from social_agent.graphics import LAYOUTS
-        if graphic_layout not in LAYOUTS:
-            raise ToolError(f"graphic_layout must be one of {', '.join(LAYOUTS)}.")
+        from social_agent.graphics import LAYOUTS, clean_slides
+        if graphic_layout == "carousel":
+            try:
+                slides = clean_slides(json.loads(graphic_slides_json or "[]"))
+            except (ValueError, TypeError) as e:
+                raise ToolError(f"graphic_slides_json isn't a usable carousel: {e}") from e
+            spec = {"layout": "carousel", "title": graphic_title or graphic_headline or "", "slides": slides}
+        elif graphic_layout not in LAYOUTS:
+            raise ToolError(f"graphic_layout must be one of {', '.join(LAYOUTS)} or carousel.")
         if graphic_layout == "list" and not items:
             raise ToolError("The list layout needs 3-5 items in graphic_items_json.")
-        spec = {"layout": graphic_layout, "headline": graphic_headline or "", "label": graphic_label or "",
+        if graphic_layout != "carousel":
+            spec = {"layout": graphic_layout, "headline": graphic_headline or "", "label": graphic_label or "",
                 "items": items, "subtext": graphic_subtext or "",
                 "highlight": graphic_highlight or ""}
-        media_type = "image" if media_type == "none" else media_type
+        media_type = "carousel" if graphic_layout == "carousel" else ("image" if media_type == "none" else media_type)
     draft_id = rq.add_draft(platform, text, kind="post", media_type=media_type, image_url=image_url,
                             design_link=design_link, suggested_time=suggested_time,
                             predicted_engagement=predicted_engagement, agent_notes=agent_notes, graphic_spec=spec)

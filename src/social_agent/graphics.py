@@ -459,3 +459,54 @@ def make_post_graphic(headline: str, subtext: str = "", platform: str = "instagr
     out = EXPORT_DIR / filename
     img.save(out)
     return out
+
+
+# ---------- carousels ----------
+# A carousel plan is {"layout": "carousel", "title": "...", "slides": [slide, ...]} where each slide is a normal
+# single-image plan (layout, headline, label, items, subtext, highlight). Typical order: cover, 3-5 tip (or list,
+# stat, quote...) slides, then a cta slide. Page numbers are added automatically.
+
+CAROUSEL_MIN, CAROUSEL_MAX = 2, 10
+_SLIDE_KEYS = ("layout", "headline", "subtext", "label", "items", "highlight")
+
+
+def is_carousel(spec: dict | None) -> bool:
+    return bool(spec) and spec.get("layout") == "carousel"
+
+
+def clean_slides(slides: list[dict]) -> list[dict]:
+    """Keep only known keys and valid layouts; raise ValueError when the carousel can't be drawn."""
+    out = []
+    for i, s in enumerate(slides or [], start=1):
+        s = {k: s.get(k) for k in _SLIDE_KEYS if s.get(k) not in (None, "", [])}
+        if s.get("layout") not in _RENDER:
+            raise ValueError(f"Slide {i}: layout must be one of {', '.join(_RENDER)}.")
+        if not str(s.get("headline", "")).strip():
+            raise ValueError(f"Slide {i} needs a headline.")
+        if s["layout"] == "list" and not s.get("items"):
+            raise ValueError(f"Slide {i} uses the list layout and needs items.")
+        if s["layout"] == "stat" and not s.get("label"):
+            raise ValueError(f"Slide {i} uses the stat layout and needs a label (the big number).")
+        out.append(s)
+    if not CAROUSEL_MIN <= len(out) <= CAROUSEL_MAX:
+        raise ValueError(f"A carousel needs {CAROUSEL_MIN} to {CAROUSEL_MAX} slides.")
+    return out
+
+
+def make_carousel(slides: list[dict], platform: str = "linkedin") -> list[Path]:
+    """Render every slide (pages 01, 02, ...) and return the image paths in order."""
+    slides = clean_slides(slides)
+    stamp = f"{datetime.now():%Y%m%d-%H%M%S}"
+    return [make_post_graphic(platform=platform, page=f"{i:02d}", filename=f"{stamp}-carousel-{i:02d}.png", **s)
+            for i, s in enumerate(slides, start=1)]
+
+
+def make_pdf(images: list[Path], filename: str | None = None) -> Path:
+    """Combine slide images into one PDF (LinkedIn shows it as a swipeable document post)."""
+    pages = [Image.open(p).convert("RGB") for p in images]
+    if not pages:
+        raise ValueError("No slides to put in the PDF.")
+    EXPORT_DIR.mkdir(parents=True, exist_ok=True)
+    out = EXPORT_DIR / (filename or f"{datetime.now():%Y%m%d-%H%M%S}-carousel.pdf")
+    pages[0].save(out, "PDF", save_all=True, append_images=pages[1:], resolution=150)
+    return out

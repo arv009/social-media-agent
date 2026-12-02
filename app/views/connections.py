@@ -125,6 +125,16 @@ def cloudinary_card():
             st.markdown("Sign up at **cloudinary.com** (free), copy the **API environment variable** from the "
                         "dashboard (it starts with `cloudinary://`), and add it to `.env` or Secrets:")
             st.code('CLOUDINARY_URL = "cloudinary://API_KEY:API_SECRET@CLOUD_NAME"', language="toml")
+        else:
+            st.caption("LinkedIn carousels are sent as a PDF. Free Cloudinary accounts block PDF links until you "
+                       "turn on **Settings > Security > Allow delivery of PDF and ZIP files**.")
+            if st.button("Test PDF links", key="cloudinary_pdf"):
+                with st.spinner("Uploading a test PDF…"):
+                    try:
+                        image_host.test_pdf_delivery()
+                        st.success("PDF links work. LinkedIn carousels can be scheduled.")
+                    except image_host.ImageHostError as e:
+                        st.error(str(e))
 
 
 def sheets_card():

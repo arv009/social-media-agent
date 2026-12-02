@@ -49,12 +49,14 @@ CREATE TABLE IF NOT EXISTS drafts (
 # Columns added after the first version; added to older databases automatically.
 NEW_COLUMNS = {"graphic_spec": "TEXT",      # JSON: layout, headline, label, items, subtext
                "channel_id": "TEXT",        # Buffer channel the post was scheduled to
-               "canva_design_id": "TEXT"}   # Canva copy of the graphic being edited by hand
+               "canva_design_id": "TEXT",   # Canva copy of the graphic being edited by hand
+               "slide_urls": "TEXT"}        # JSON list of carousel slide images (image_url is the cover)
 
 
 COLUMNS = ["id", "kind", "platform", "text", "media_type", "image_url", "design_link", "suggested_time",
            "predicted_engagement", "reply_to_comment_id", "comment_text", "agent_notes", "status", "reviewer_note",
-           "external_id", "created_at", "updated_at", "graphic_spec", "channel_id", "canva_design_id"]
+           "external_id", "created_at", "updated_at", "graphic_spec", "channel_id", "canva_design_id",
+           "slide_urls"]
 SHEET_TAB = "Drafts"
 _restore_checked = False
 
@@ -250,15 +252,26 @@ def needs_graphic(draft: dict) -> bool:
 
 @_mirrored
 def set_graphic(draft_id: int, image_url: str, spec: dict | None = None, keep_canva: bool = False,
-                db_path=None) -> None:
+                slide_urls: list[str] | None = None, db_path=None) -> None:
     """Attach a (re)generated graphic and move the draft to graphic review (human-triggered).
+    For a carousel, image_url is the cover and slide_urls lists every slide in order.
     A newly drawn graphic replaces any Canva copy (keep_canva=True when the image came back from Canva)."""
     canva = "" if keep_canva else (", design_link = CASE WHEN canva_design_id IS NULL THEN design_link END, "
                                    "canva_design_id = NULL")
+    media = ", media_type = 'carousel'" if slide_urls else ""
     with _conn(db_path) as con:
-        con.execute(f"UPDATE drafts SET image_url = ?, graphic_spec = COALESCE(?, graphic_spec), "
-                    f"status = 'design_review', updated_at = ?{canva} WHERE id = ?",
-                    (image_url, json.dumps(spec) if spec else None, _now(), draft_id))
+        con.execute(f"UPDATE drafts SET image_url = ?, graphic_spec = COALESCE(?, graphic_spec), slide_urls = ?, "
+                    f"status = 'design_review', updated_at = ?{canva}{media} WHERE id = ?",
+                    (image_url, json.dumps(spec) if spec else None, json.dumps(slide_urls) if slide_urls else None,
+                     _now(), draft_id))
+
+
+def slide_urls(draft: dict) -> list[str]:
+    """Carousel slide images in order (empty for single-image posts)."""
+    try:
+        return json.loads(draft["slide_urls"]) if draft.get("slide_urls") else []
+    except (TypeError, ValueError):
+        return []
 
 
 @_mirrored
@@ -281,11 +294,13 @@ def set_status(draft_id: int, status: str, note: str | None = None, db_path=None
 
 @_mirrored
 def set_publish_result(draft_id: int, status: str, external_id: str | None = None, channel_id: str | None = None,
-                       image_url: str | None = None, db_path=None) -> None:
+                       image_url: str | None = None, slide_urls: list[str] | None = None, db_path=None) -> None:
     with _conn(db_path) as con:
         con.execute("UPDATE drafts SET status = ?, external_id = COALESCE(?, external_id), "
-                    "channel_id = COALESCE(?, channel_id), image_url = COALESCE(?, image_url), updated_at = ? "
-                    "WHERE id = ?", (status, external_id, channel_id, image_url, _now(), draft_id))
+                    "channel_id = COALESCE(?, channel_id), image_url = COALESCE(?, image_url), "
+                    "slide_urls = COALESCE(?, slide_urls), updated_at = ? WHERE id = ?",
+                    (status, external_id, channel_id, image_url, json.dumps(slide_urls) if slide_urls else None,
+                     _now(), draft_id))
 
 
 def delete_where_notes_start(prefix: str, db_path=None) -> int:

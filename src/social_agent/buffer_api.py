@@ -106,12 +106,18 @@ class BufferClient:
 
     # ---------- posting ----------
     def create_post(self, channel_id: str, text: str, image_url: str | None = None,
-                    due_at: datetime | None = None, platform: str | None = None) -> dict:
+                    due_at: datetime | None = None, platform: str | None = None,
+                    image_urls: list[str] | None = None, document: dict | None = None) -> dict:
         """Schedule at due_at (timezone-aware) or add to the channel's Buffer queue when due_at is None.
-        `platform` adds the per-network settings Buffer requires (Instagram and Facebook need a post type)."""
+        `platform` adds the per-network settings Buffer requires (Instagram and Facebook need a post type).
+        `image_urls` posts several images (a carousel); `document` ({url, title, thumbnailUrl}) posts a PDF,
+        which LinkedIn shows as a swipeable document."""
+        if document:
+            assets = [{"document": {k: v for k, v in document.items() if v}}]
+        else:
+            assets = [{"image": {"url": u}} for u in (image_urls or ([image_url] if image_url else []))]
         inp = {"text": text, "channelId": channel_id, "schedulingType": "automatic",
-               "mode": "customScheduled" if due_at else "addToQueue",
-               "assets": [{"image": {"url": image_url}}] if image_url else []}
+               "mode": "customScheduled" if due_at else "addToQueue", "assets": assets}
         meta = post_metadata(platform)
         if meta:
             inp["metadata"] = meta

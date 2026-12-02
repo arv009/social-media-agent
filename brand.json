@@ -32,7 +32,8 @@
     "banner": "Bold statement: big white uppercase headline where the highlighted words sit on a gold bar (the middle line if none chosen), gold triangles in the corners. Use for hooks, questions and polls.",
     "quote": "Quote: the headline is the quote, inside an open gold frame, with the author (label) underneath. Use for quotes and testimonials.",
     "tip": "Carousel inner slide: gold background, navy body text (headline, up to ~25 words) with an optional bold title (label), page number circle. Use for one tip or step.",
-    "cta": "Closing slide: big gold uppercase call to action on navy (e.g. 'Save this post if you find it useful'), page circle. Use for the last slide or a call to action."
+    "cta": "Closing slide: big gold uppercase call to action on navy (e.g. 'Save this post if you find it useful'), page circle. Use for the last slide or a call to action.",
+    "carousel": "Several slides in one post: a cover, one tip (or list/stat/quote) slide per point and a cta slide last. LinkedIn gets it as a swipeable PDF; Instagram and Facebook as a multi-image post. Use for how-tos, step-by-step guides and tip lists."
   },
   "voice": "Friendly, practical and encouraging. Short sentences. No jargon. Light use of emojis.",
   "logo_dark_path": "assets/logo_dark.png",

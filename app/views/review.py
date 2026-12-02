@@ -54,16 +54,29 @@ def draft_header(d: dict):
     st.caption(f"Created {d['created_at'].replace('T', ' ')}")
 
 
-def show_image(d: dict):
-    img = d.get("image_url")
-    if not img:
-        return
+def _image(img: str, caption: str | None = None):
     if img.startswith("http"):
-        st.image(img, use_container_width=True)
+        st.image(img, caption=caption, use_container_width=True)
     elif (ROOT / img).is_file():
-        st.image(str(ROOT / img), use_container_width=True)
+        st.image(str(ROOT / img), caption=caption, use_container_width=True)
     else:
         st.caption(f"Image not found: {img}")
+
+
+def show_image(d: dict, all_slides: bool = False):
+    """The post's graphic. Carousels show the cover, or every slide in a grid when all_slides is True."""
+    slides = rq.slide_urls(d)
+    if slides and all_slides:
+        st.caption(f"Carousel · {len(slides)} slides" + (" · posts to LinkedIn as a PDF" if d["platform"] == "linkedin"
+                                                         else ""))
+        cols = st.columns(2)
+        for i, img in enumerate(slides):
+            with cols[i % 2]:
+                _image(img, f"Slide {i + 1}")
+        return
+    img = d.get("image_url")
+    if img:
+        _image(img, f"Cover · {len(slides)} slides" if slides else None)
 
 
 def notes_panel(d: dict):
@@ -75,12 +88,16 @@ def notes_panel(d: dict):
         st.warning(f"**Earlier review note:** {d['reviewer_note']}")
 
 
-def make_graphic(d: dict, spec: dict | None = None) -> str:
-    """Create the post's graphic from its plan (layout, headline...). Uploads it to Cloudinary right away when
-    it's set up, so the image survives Streamlit restarts. Returns the image URL (or local path)."""
+def save_graphic(d: dict, spec: dict | None = None) -> None:
+    """Create the post's graphic (or every carousel slide) from its plan and attach it to the draft.
+    Images go to Cloudinary right away when it's set up, so they survive Streamlit restarts."""
     spec = spec or rq.graphic_spec(d) or {"layout": "question", "headline": d["text"].split("\n")[0][:80]}
-    path = graphics.make_post_graphic(platform=d["platform"], **{k: v for k, v in spec.items() if v})
-    return host_image(path)
+    if graphics.is_carousel(spec):
+        urls = [host_image(p) for p in graphics.make_carousel(spec.get("slides", []), d["platform"])]
+        rq.set_graphic(d["id"], urls[0], spec, slide_urls=urls)
+    else:
+        path = graphics.make_post_graphic(platform=d["platform"], **{k: v for k, v in spec.items() if v})
+        rq.set_graphic(d["id"], host_image(path), spec)
 
 
 def host_image(path) -> str:
@@ -133,8 +150,14 @@ def caption_card(d: dict):
                 rq.human_edit(d["id"], text=text)
                 if graphic:
                     with st.spinner("Creating the graphic…"):
-                        image = d["image_url"] or make_graphic(d)
-                    rq.set_graphic(d["id"], image)
+                        try:
+                            if d["image_url"] and not rq.graphic_spec(d):
+                                rq.set_graphic(d["id"], d["image_url"])  # the agent attached its own image
+                            else:
+                                save_graphic(d)
+                        except ValueError as e:
+                            st.error(f"Couldn't create the graphic: {e}")
+                            st.stop()
                     st.session_state.goto_section = "graphics"
                     flash(f"Caption #{d['id']} approved. Here's its graphic: approve it to schedule the post.")
                 else:
@@ -158,18 +181,106 @@ def caption_card(d: dict):
         with right:
             spec = rq.graphic_spec(d)
             if spec:
-                st.caption(f"Planned graphic: **{spec.get('layout', 'question')}** layout · “{spec.get('headline', '')}”")
+                if graphics.is_carousel(spec):
+                    st.caption(f"Planned graphic: **carousel** · {len(spec.get('slides', []))} slides · "
+                               f"“{(spec.get('slides') or [{}])[0].get('headline', '')}”")
+                else:
+                    st.caption(f"Planned graphic: **{spec.get('layout', 'question')}** layout · “{spec.get('headline', '')}”")
             show_image(d)
             notes_panel(d)
 
 
 # ---------- step 2: graphic ----------
 
+def single_editor(d: dict, spec: dict):
+    """Manual fields for a one-image graphic. Keys include the plan, so they refresh after a change."""
+    v = abs(hash(json.dumps(spec, sort_keys=True))) % 10**8
+    options = graphics.LAYOUTS + ["carousel"]
+    layout = st.selectbox("Layout", options, key=f"layout_{d['id']}_{v}",
+                          index=options.index(spec.get("layout", "question")),
+                          help="carousel: several slides (a PDF on LinkedIn, several images on Instagram/Facebook)")
+    headline = st.text_input("Headline", spec.get("headline", ""), key=f"hl_{d['id']}_{v}")
+    highlight = st.text_input("Highlight words (gold)", spec.get("highlight", ""), key=f"hi_{d['id']}_{v}",
+                              help="Words from the headline to color gold (white on gold headlines; a gold bar on "
+                                   "banner). Separate several phrases with commas.")
+    label = st.text_input("Label", spec.get("label", ""), key=f"lb_{d['id']}_{v}",
+                          help="list: gold tag · card: email subject · stat: the big number (e.g. 5K) · "
+                               "quote: author · tip: bold title")
+    items = st.text_area("List items (one per line, list layout)", "\n".join(spec.get("items") or []),
+                         key=f"it_{d['id']}_{v}")
+    subtext = st.text_area("Body text (card) / small word (stat)", spec.get("subtext", ""), key=f"st_{d['id']}_{v}")
+    if st.button("Regenerate graphic", key=f"regen_{d['id']}"):
+        item_list = [i.strip() for i in items.splitlines() if i.strip()]
+        if layout == "carousel":  # start a carousel from this graphic: cover, one slide per item, closing slide
+            tips = item_list or ([subtext] if subtext.strip() else ["Your first tip"])
+            new = {"layout": "carousel", "title": headline,
+                   "slides": [{"layout": "cover", "headline": headline or "Your title", "highlight": highlight}]
+                   + [{"layout": "tip", "headline": t} for t in tips]
+                   + [{"layout": "cta", "headline": "Save this post if you find it useful"}]}
+        else:
+            new = {"layout": layout, "headline": headline, "label": label, "subtext": subtext,
+                   "highlight": highlight, "items": item_list or None}
+        if layout == "list" and not new.get("items"):
+            st.error("The list layout needs at least one item.")
+        elif layout == "stat" and not label.strip():
+            st.error("The stat layout needs a Label: the big number or word, e.g. 5K.")
+        else:
+            save_graphic(d, new)
+            st.rerun()
+
+
+def carousel_editor(d: dict, spec: dict):
+    """Edit carousel slides in a table: one row per slide, in order. Add or delete rows to change the slides."""
+    v = abs(hash(json.dumps(spec, sort_keys=True))) % 10**8
+    title = st.text_input("Carousel title", spec.get("title", ""), key=f"ctitle_{d['id']}_{v}",
+                          help="Shown as the document title on LinkedIn")
+    rows = pd.DataFrame([{"layout": s.get("layout", "tip"), "headline": s.get("headline", ""),
+                          "label": s.get("label", ""), "highlight": s.get("highlight", ""),
+                          "subtext": s.get("subtext", ""), "items": "; ".join(s.get("items") or [])}
+                         for s in spec.get("slides", [])],
+                        columns=["layout", "headline", "label", "highlight", "subtext", "items"])
+    edited = st.data_editor(
+        rows, key=f"slides_{d['id']}_{v}", num_rows="dynamic", use_container_width=True, hide_index=True,
+        column_config={
+            "layout": st.column_config.SelectboxColumn("Layout", options=graphics.LAYOUTS, required=True,
+                                                       default="tip", width="small"),
+            "headline": st.column_config.TextColumn("Headline / text", width="large", required=True),
+            "label": st.column_config.TextColumn("Label", help="tip: bold title · stat: big number · quote: author"),
+            "highlight": st.column_config.TextColumn("Highlight (gold)"),
+            "subtext": st.column_config.TextColumn("Small text", help="stat: the word across the number"),
+            "items": st.column_config.TextColumn("List items", help="list layout: separate items with ;")})
+    st.caption("One row per slide, top to bottom. Use cover first and cta last; add or delete rows to change "
+               "the number of slides (2 to 10).")
+    c1, c2 = st.columns(2)
+    if c1.button("Regenerate slides", key=f"regen_c_{d['id']}", use_container_width=True):
+        slides = []
+        for r in edited.fillna("").to_dict("records"):
+            slide = {k: str(r.get(k, "")).strip() for k in ("layout", "headline", "label", "highlight", "subtext")}
+            items = [i.strip() for i in str(r.get("items", "")).split(";") if i.strip()]
+            if items:
+                slide["items"] = items
+            if slide["headline"] or slide["layout"]:
+                slides.append(slide)
+        try:
+            save_graphic(d, {"layout": "carousel", "title": title, "slides": graphics.clean_slides(slides)})
+            st.rerun()
+        except ValueError as e:
+            st.error(str(e))
+    if c2.button("Make it one image", key=f"single_{d['id']}", use_container_width=True):
+        first = (spec.get("slides") or [{"layout": "question", "headline": title}])[0]
+        save_graphic(d, {**first, "layout": first.get("layout") if first.get("layout") not in ("tip", "cta")
+                         else "question"})
+        st.rerun()
+
+
 def canva_panel(d: dict):
     """Edit the graphic by hand in Canva, then bring the edited version back as the post's image."""
     with st.expander("Edit in Canva", expanded=bool(d.get("canva_design_id"))):
         if not canva_edit.connected():
             st.caption("Connect Canva on the Connections page to change colors, fonts or anything else by hand.")
+            return
+        if rq.slide_urls(d):
+            st.caption("Canva editing works on single images. For carousels, change the slides above.")
             return
         if not d.get("canva_design_id"):
             st.caption("Opens this graphic in your Canva account so you can change colors, fonts or anything else.")
@@ -206,7 +317,7 @@ def graphic_card(d: dict):
     with st.container(border=True):
         left, right = st.columns([2, 3], gap="large")
         with left:
-            show_image(d)
+            show_image(d, all_slides=True)
         with right:
             draft_header(d)
             with st.expander("Caption (approved)"):
@@ -226,41 +337,21 @@ def graphic_card(d: dict):
                             try:
                                 plan = graphic_designer.revise_plan(d["text"], d["platform"], spec, note.strip())
                                 summary = plan.pop("summary", "")
-                                rq.set_graphic(d["id"], make_graphic(d, plan), plan)
+                                save_graphic(d, plan)
                                 st.session_state[f"open_{d['id']}"] = True
                                 flash(f"Graphic #{d['id']} updated: {summary}")
                                 st.rerun()
-                            except graphic_designer.DesignError as e:
+                            except (graphic_designer.DesignError, ValueError) as e:
                                 st.error(str(e))
                             except anthropic.AuthenticationError:
                                 st.error("The Claude API key isn't valid. Check ANTHROPIC_API_KEY in Secrets.")
                             except anthropic.APIError as e:
                                 st.error(f"Couldn't reach Claude: {getattr(e, 'message', e)}")
                 st.caption("Or adjust the details yourself:")
-                # 2) Manual fields. Keys include the plan, so they refresh after a change.
-                v = abs(hash(json.dumps(spec, sort_keys=True))) % 10**8
-                layout = st.selectbox("Layout", graphics.LAYOUTS, key=f"layout_{d['id']}_{v}",
-                                      index=graphics.LAYOUTS.index(spec.get("layout", "question")))
-                headline = st.text_input("Headline", spec.get("headline", ""), key=f"hl_{d['id']}_{v}")
-                highlight = st.text_input("Highlight words (gold)", spec.get("highlight", ""), key=f"hi_{d['id']}_{v}",
-                                          help="Words from the headline to color gold (white on gold headlines; a gold bar on banner). "
-                                               "Separate several phrases with commas.")
-                label = st.text_input("Label", spec.get("label", ""), key=f"lb_{d['id']}_{v}",
-                                      help="list: gold tag · card: email subject · stat: the big number (e.g. 5K) · "
-                                           "quote: author · tip: bold title")
-                items = st.text_area("List items (one per line, list layout)", "\n".join(spec.get("items") or []),
-                                     key=f"it_{d['id']}_{v}")
-                subtext = st.text_area("Body text (card) / small word (stat)", spec.get("subtext", ""), key=f"st_{d['id']}_{v}")
-                if st.button("Regenerate graphic", key=f"regen_{d['id']}"):
-                    new = {"layout": layout, "headline": headline, "label": label, "subtext": subtext, "highlight": highlight,
-                           "items": [i.strip() for i in items.splitlines() if i.strip()] or None}
-                    if layout == "list" and not new["items"]:
-                        st.error("The list layout needs at least one item.")
-                    elif layout == "stat" and not label.strip():
-                        st.error("The stat layout needs a Label: the big number or word, e.g. 5K.")
-                    else:
-                        rq.set_graphic(d["id"], make_graphic(d, new), new)
-                        st.rerun()
+                if graphics.is_carousel(spec):
+                    carousel_editor(d, spec)
+                else:
+                    single_editor(d, spec)
             canva_panel(d)
             when, use_queue = when_choice(d, str(d["id"]))
             if BUFFER_READY and not CLOUDINARY_READY and (d.get("image_url") or "").startswith("data/"):

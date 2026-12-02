@@ -73,4 +73,21 @@ def upload(path: Path, folder: str = "social-media-agent") -> str:
     if resp.status_code >= 400 or "secure_url" not in data:
         msg = (data.get("error") or {}).get("message") or resp.text[:200]
         raise ImageHostError(f"Cloudinary upload failed: {msg}")
-    return data["secure_url"]
+    url = data["secure_url"]
+    if Path(path).suffix.lower() == ".pdf":
+        check = requests.head(url, timeout=30, allow_redirects=True)
+        if check.status_code in (401, 403):
+            raise ImageHostError("Cloudinary blocks PDF links on this account. In Cloudinary go to Settings > "
+                                 "Security, turn on 'Allow delivery of PDF and ZIP files', save, then try again.")
+    return url
+
+
+def test_pdf_delivery() -> str:
+    """Upload a one-page test PDF and check Cloudinary lets people open it (needed for LinkedIn carousels)."""
+    import tempfile
+
+    from PIL import Image
+
+    tmp = Path(tempfile.mkdtemp()) / "pdf-check.pdf"
+    Image.new("RGB", (200, 200), "#050D31").save(tmp, "PDF")
+    return upload(tmp, folder="social-media-agent/checks")

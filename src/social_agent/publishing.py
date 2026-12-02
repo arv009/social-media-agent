@@ -74,20 +74,66 @@ ROOT = Path(__file__).resolve().parents[2]
 from .timeutil import local_tz  # noqa: E402  (kept here for existing imports)
 
 
+def _public(url_or_path: str) -> str:
+    """A public link for an image: Cloudinary uploads for project files, links are kept."""
+    if url_or_path.startswith("http"):
+        return url_or_path
+    local = ROOT / url_or_path
+    if not local.is_file():
+        raise PublishError(f"Graphic not found: {url_or_path}")
+    return image_host.upload(local)
+
+
+def _carousel_pdf(slides: list[str], draft_id: int) -> Path:
+    """Combine the slide images (links or project files) into one PDF."""
+    import tempfile
+
+    import requests
+
+    from . import graphics
+
+    files = []
+    tmp = Path(tempfile.mkdtemp())
+    for i, s in enumerate(slides, start=1):
+        if s.startswith("http"):
+            resp = requests.get(s, timeout=60)
+            if resp.status_code != 200:
+                raise PublishError(f"Couldn't download slide {i} ({resp.status_code}).")
+            f = tmp / f"slide{i:02d}.png"
+            f.write_bytes(resp.content)
+            files.append(f)
+        else:
+            files.append(ROOT / s)
+    return graphics.make_pdf(files, filename=f"{datetime.now():%Y%m%d-%H%M%S}-carousel-draft{draft_id}.pdf")
+
+
+def _pdf_title(draft: dict) -> str:
+    spec = rq.graphic_spec(draft) or {}
+    title = spec.get("title") or next((s.get("headline") for s in spec.get("slides", []) if s.get("headline")), "")
+    return (title or draft["text"].split("\n")[0])[:100]
+
+
 def schedule_with_buffer(draft_id: int, use_queue: bool = False) -> str:
     """Upload the approved graphic to Cloudinary (if it's a local file) and schedule the post in Buffer:
-    at the draft's suggested time, or in the next Buffer queue slot when there's no future time / use_queue."""
+    at the draft's suggested time, or in the next Buffer queue slot when there's no future time / use_queue.
+    Carousels go to LinkedIn as one PDF document and to Instagram/Facebook as several images."""
     try:
         draft = rq.require_approved(draft_id, kind="post")
     except PermissionError as e:
         raise PublishError(str(e)) from e
     image_url = draft.get("image_url")
+    slides = rq.slide_urls(draft)
+    document = None
     try:
-        if image_url and not image_url.startswith("http"):
-            local = ROOT / image_url
-            if not local.is_file():
-                raise PublishError(f"Graphic not found: {image_url}")
-            image_url = image_host.upload(local)
+        if slides:
+            originals = slides
+            slides = [_public(s) for s in slides]
+            image_url = slides[0]
+            if draft["platform"] == "linkedin":
+                pdf_url = image_host.upload(_carousel_pdf(originals, draft_id))
+                document = {"url": pdf_url, "title": _pdf_title(draft), "thumbnailUrl": slides[0]}
+        elif image_url:
+            image_url = _public(image_url)
         client = buffer_api.BufferClient()
         channel = client.channel_for(draft["platform"], buffer_api.preferred_channels().get(draft["platform"]))
         due = None
@@ -97,10 +143,13 @@ def schedule_with_buffer(draft_id: int, use_queue: bool = False) -> str:
             if t > datetime.now(t.tzinfo) + timedelta(minutes=5):
                 due = t
         post = client.create_post(channel["id"], draft["text"], image_url=image_url, due_at=due,
-                                  platform=draft["platform"])
-    except (buffer_api.BufferError, image_host.ImageHostError) as e:
-        rq.set_publish_result(draft_id, "failed", image_url=image_url if image_url else None)
+                                  platform=draft["platform"], image_urls=slides or None, document=document)
+    except (buffer_api.BufferError, image_host.ImageHostError, PublishError) as e:
+        rq.set_publish_result(draft_id, "failed", image_url=image_url if image_url else None,
+                              slide_urls=slides or None)
         raise PublishError(str(e)) from e
-    rq.set_publish_result(draft_id, "scheduled", external_id=post["id"], channel_id=channel["id"], image_url=image_url)
+    rq.set_publish_result(draft_id, "scheduled", external_id=post["id"], channel_id=channel["id"], image_url=image_url,
+                          slide_urls=slides or None)
     when = f"for {due:%a %d %b, %I:%M %p}" if due else "in your Buffer queue"
-    return f"Draft #{draft_id} scheduled on {channel.get('displayName') or channel.get('name')} {when}."
+    kind = " as a PDF carousel" if document else (f" as a {len(slides)}-image carousel" if slides else "")
+    return f"Draft #{draft_id} scheduled{kind} on {channel.get('displayName') or channel.get('name')} {when}."
